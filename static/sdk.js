@@ -386,17 +386,21 @@
       var open = function () { ov.hidden = false; var f = root.querySelector(".home"); if (f) f.focus(); };
       var close = function () { ov.hidden = true; fab.focus(); };
       root.querySelector(".x").onclick = close;
-      ov.addEventListener("click", function (e) { if (e.target === ov) close(); });
+      // close only when the tap both starts and ends on the backdrop, so the click a phone
+      // sends right after the tap that opened the menu can't close it again
+      var bdDown = false;
+      ov.addEventListener("pointerdown", function (e) { bdDown = e.target === ov; });
+      ov.addEventListener("click", function (e) { if (e.target === ov && bdDown) close(); bdDown = false; });
       root.addEventListener("keydown", function (e) { if (e.key === "Escape" && !ov.hidden) close(); });
       // tap opens the menu; drag moves the button and snaps it to the nearest side
-      var d = null;
+      var d = null, dragged = false;
       fab.addEventListener("pointerdown", function (e) {
-        d = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+        d = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; dragged = false;
         try { fab.setPointerCapture(e.pointerId); } catch (x) {}
       });
       fab.addEventListener("pointermove", function (e) {
         if (!d || e.pointerId !== d.id) return;
-        if (!d.moved && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) return;
+        if (!d.moved && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < (e.pointerType === "touch" ? 12 : 8)) return;
         d.moved = true; fab.classList.add("drag");
         fab.style.right = ""; fab.style.left = Math.max(4, Math.min(window.innerWidth - 48, e.clientX - 22)) + "px";
         fab.style.top = Math.max(4, Math.min(window.innerHeight - 48, e.clientY - 22)) + "px";
@@ -404,15 +408,19 @@
       var up = function (e) {
         if (!d) return;
         var was = d; d = null; fab.classList.remove("drag");
-        if (!was.moved) { if (e.type === "pointerup") open(); return; }
+        if (!was.moved) return;   // a tap: the click handler opens the menu
+        dragged = true;
         pos = { side: e.clientX > window.innerWidth / 2 ? "right" : "left", y: Math.min(0.95, Math.max(0.05, e.clientY / window.innerHeight)) };
         place();
         try { fetch(nav.save, { method: "POST", body: JSON.stringify(pos), headers: { "Content-Type": "text/plain" }, keepalive: true }).catch(function () {}); } catch (x) {}
       };
       fab.addEventListener("pointerup", up);
       fab.addEventListener("pointercancel", up);
-      fab.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-      fab.addEventListener("click", function (e) { e.preventDefault(); });
+      fab.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (dragged) { dragged = false; return; }   // the click after a drag doesn't open it
+        if (ov.hidden) open();
+      });
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
   }
