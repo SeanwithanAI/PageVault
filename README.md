@@ -189,6 +189,8 @@ const art = await PageStore.relay(url, {auth: key}); // SteamGridDB only: sends 
 | Steam Web API (`api.steampowered.com`) | Owned games, recently played games, player summaries, vanity-name lookup |
 | RAWG game database (`api.rawg.io`) | Game, genre, tag, platform, developer, publisher, store and creator lookups |
 | SteamGridDB (`www.steamgriddb.com`) | Game search and box-art (grid) lookups. The app passes the person's own key with `PageStore.relay(url, {auth: key})`; it's sent only to SteamGridDB. |
+| Open Food Facts (`world.openfoodfacts.org`) | Barcode lookups and food search |
+| USDA FoodData Central (`api.nal.usda.gov`) | Food search and food details (the app passes its own key in the address) |
 
 Only signed-in people can use it, only with GET, and it's limited to `RELAY_PER_MIN` requests a minute per person. Nothing is stored, and the address (which may contain an API key) isn't written to the log.
 
@@ -246,6 +248,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-11-30 mk1** | The relay can look up foods for A Better Food Tracker: barcodes and search on **Open Food Facts**, and search on **USDA FoodData Central**. Browsers that block an app's own requests inside PageVault (Brave on iPhone) can now scan barcodes and search foods there too. |
 | **2026-11-30** | The PageVault button inside an app opens its menu on the first tap on phones. Before, the menu could close again right away (or a tap could land on a link in it), so it took several tries. |
 | **2026-11-16 mk3** | Attachments are sent a piece at a time when opened or downloaded, so big files don't have to fit in memory. Works with the Ledger's backups that now include attachments (A Better Ledger 2026-11-16 mk4). |
 | **2026-11-16 mk2** | **No storage limits.** People can save as much data and as many attachments as the NAS has room for: the 200 MB per person, 10 MB per save, 25 MB per file and 100 MB upload limits are gone (they can still be set if you want one). The home screen shows how much you've saved without an "of" limit. A clear message if the NAS runs out of space. **Existing installs:** remove the `MAX_UPLOAD_MB` and `STORE_QUOTA_MB` lines from the app's YAML, or the old limits stay in place. |

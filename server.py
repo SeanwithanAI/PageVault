@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-11-30"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-11-30 mk1"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 
 # --------------------------------------------------------------------------- config
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -862,6 +862,11 @@ RELAY_RULES = {
     # SteamGridDB: box art. Needs the person's own API key, sent as "Authorization: Bearer <key>".
     "www.steamgriddb.com": re.compile(
         r"/api/v2/(search/autocomplete/[^/]{1,200}|grids/(game|steam)/\d+)/?"),
+    # Food lookups for A Better Food Tracker: barcodes and food search
+    "world.openfoodfacts.org": re.compile(
+        r"/(api/v[0-3]/product/\d{6,14}\.json|cgi/search\.pl)/?"),
+    "api.nal.usda.gov": re.compile(
+        r"/fdc/v1/(foods/search|food/\d{1,12})/?"),
 }
 RELAY_AUTH_HOSTS = {"www.steamgriddb.com"}   # the only service that may receive a key in a header
 RELAY_MAX_BYTES = 8 << 20
