@@ -23,7 +23,7 @@
  *   PageStore.files.url(id)    -> URL to show or download a saved file
  *   PageStore.files.remove(id) -> Promise
  *   PageStore.relay(url[, {auth}]) -> Promise<JSON>: fetch an allowed outside service through the
- *                                 server (Steam's Web API, RAWG, SteamGridDB with {auth: key}, Open Food Facts, USDA FoodData Central), for services that block
+ *                                 server (Steam's Web API, RAWG, SteamGridDB with {auth: key}, Open Food Facts, USDA FoodData Central, NIH DSLD), for services that block
  *                                 web pages or browsers that block an app's own requests
  *   PageStore.user             -> signed-in username (or null)
  *   PageStore.ready            -> already-resolved Promise (data is preloaded)

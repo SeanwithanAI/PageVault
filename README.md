@@ -191,6 +191,7 @@ const art = await PageStore.relay(url, {auth: key}); // SteamGridDB only: sends 
 | SteamGridDB (`www.steamgriddb.com`) | Game search and box-art (grid) lookups. The app passes the person's own key with `PageStore.relay(url, {auth: key})`; it's sent only to SteamGridDB. |
 | Open Food Facts (`world.openfoodfacts.org`) | Barcode lookups and food search |
 | USDA FoodData Central (`api.nal.usda.gov`) | Food search and food details (the app passes its own key in the address) |
+| NIH Dietary Supplement Label Database (`api.ods.od.nih.gov`) | Supplement barcodes, search and Supplement Facts labels |
 
 Only signed-in people can use it, only with GET, and it's limited to `RELAY_PER_MIN` requests a minute per person. Nothing is stored, and the address (which may contain an API key) isn't written to the log.
 
@@ -248,6 +249,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-11-30 mk2** | The relay can look up supplements for A Better Food Tracker in the **NIH Dietary Supplement Label Database**: barcodes, search and Supplement Facts labels, so vitamins and probiotics scan in browsers that block an app's own requests inside PageVault (Brave on iPhone). |
 | **2026-11-30 mk1** | The relay can look up foods for A Better Food Tracker: barcodes and search on **Open Food Facts**, and search on **USDA FoodData Central**. Browsers that block an app's own requests inside PageVault (Brave on iPhone) can now scan barcodes and search foods there too. |
 | **2026-11-30** | The PageVault button inside an app opens its menu on the first tap on phones. Before, the menu could close again right away (or a tap could land on a link in it), so it took several tries. |
 | **2026-11-16 mk3** | Attachments are sent a piece at a time when opened or downloaded, so big files don't have to fit in memory. Works with the Ledger's backups that now include attachments (A Better Ledger 2026-11-16 mk4). |
