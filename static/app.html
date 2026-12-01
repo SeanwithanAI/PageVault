@@ -2,26 +2,35 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f15" media="(prefers-color-scheme: dark)">
 <title>PageVault</title>
 <link rel="icon" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <div class="brand"><img src="/static/favicon.svg" alt="" width="26" height="26"> PageVault</div>
-    <span class="who" id="who"></span>
-    <button class="btn small" id="logout">Sign out</button>
-    <nav class="tabs" id="tabs">
-      <button data-tab="apps" class="on">My apps</button>
-      <button data-tab="manage" class="admin-only hidden">Manage apps</button>
-      <button data-tab="people" class="admin-only hidden">People</button>
-      <button data-tab="updates" class="admin-only hidden">Updates</button>
-      <button data-tab="account">Account</button>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><img src="/static/favicon.svg" alt="" width="34" height="34"><div><b>PageVault</b><small>App Suite</small></div></div>
+    <nav class="tabs" id="tabs" aria-label="Sections">
+      <button data-tab="apps" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span></button>
+      <button data-tab="manage" class="admin-only hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 14v6M14 17h6"/></svg><span>Apps</span></button>
+      <button data-tab="people" class="admin-only hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.7 2.7 2.4 3 5.2"/></svg><span>People</span></button>
+      <button data-tab="updates" class="admin-only hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><span>Updates</span></button>
+      <button data-tab="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 3.9-6 8-6s7.2 2 8 6"/></svg><span>Account</span></button>
     </nav>
-  </header>
+    <div class="me">
+      <div class="avatar" id="avatar" aria-hidden="true"></div>
+      <div class="me-txt"><b id="who"></b><small id="role"></small></div>
+      <button class="iconbtn" id="logout" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg></button>
+    </div>
+    <div class="ver muted" id="ver"></div>
+  </aside>
+
+  <main class="main">
+  <header class="pagehead hidden" id="pageHead"><h1 id="pageTitle"></h1><p class="muted" id="pageSub"></p></header>
 
   <!-- FIRST SIGN-IN: choose your own password -->
   <section id="forcePw" class="hidden">
@@ -37,24 +46,47 @@
     </div>
   </section>
 
-  <!-- MY APPS (everyone) -->
+  <!-- HOME / MY APPS (everyone) -->
   <section id="tab-apps">
-    <div class="appbar hidden" id="appBar">
-      <input type="search" id="appSearch" placeholder="Search apps" aria-label="Search apps" autocomplete="off">
-      <label class="sortlbl"><span>Sort</span><select id="appSort" aria-label="Sort apps">
-        <option value="custom">My order</option><option value="name">Name (A–Z)</option>
-        <option value="recent">Recently opened</option><option value="most">Most opened</option></select></label>
-      <button type="button" class="btn" id="appArrange">Arrange</button>
+    <div class="hero">
+      <div class="hero-l">
+        <div class="eyebrow" id="heroDate"></div>
+        <h1 id="greet">Welcome</h1>
+        <p class="hero-sub" id="heroSub"></p>
+      </div>
+      <div class="nowbar" id="nowBar">
+        <div class="clock"><div class="now" id="now"></div><div class="today" id="today"></div></div>
+        <div class="wx" id="wx" aria-live="polite"></div>
+      </div>
     </div>
-    <p class="muted arrhint hidden" id="arrangeHint">Drag <b>⠿</b> or use <b>‹ ›</b> to move apps. <b>★</b> pins an app to the top, <b>Hide</b> takes it off your launcher. Tap <b>Done</b> when you’re finished.</p>
-    <div class="tiles" id="tiles"></div>
-    <p style="text-align:center;margin:12px 0 0"><button type="button" class="linkish hidden" id="hiddenToggle"></button></p>
-    <div class="nowbar" id="nowBar">
-      <div class="clock"><div class="now" id="now"></div><div class="today muted" id="today"></div></div>
-      <div class="wx" id="wx" aria-live="polite"></div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="sect hidden" id="recentWrap">
+      <div class="sect-h"><h2>Jump back in</h2></div>
+      <div class="recent" id="recent"></div>
     </div>
-    <p class="muted" id="storage" style="text-align:center;margin-top:18px"></p>
-    <p class="muted disclaimer hidden" id="standalone">Want the standalone versions of these apps, to run on their own without PageVault? Continue here: <a id="standaloneLink" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+
+    <div class="sect">
+      <div class="sect-h"><h2>All apps <span class="count" id="appCount"></span></h2></div>
+      <div class="appbar hidden" id="appBar">
+        <div class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" id="appSearch" placeholder="Search apps" aria-label="Search apps" autocomplete="off"><kbd id="kbdHint">/</kbd></div>
+        <label class="sortlbl"><span>Sort</span><select id="appSort" aria-label="Sort apps">
+          <option value="custom">My order</option><option value="name">Name (A–Z)</option>
+          <option value="recent">Recently opened</option><option value="most">Most opened</option></select></label>
+        <button type="button" class="btn" id="appArrange">Arrange</button>
+      </div>
+      <p class="muted arrhint hidden" id="arrangeHint">Drag <b>⠿</b> or use <b>‹ ›</b> to move apps. <b>★</b> pins an app to the top, <b>Hide</b> takes it off your launcher. Tap <b>Done</b> when you’re finished.</p>
+      <div class="tiles" id="tiles"></div>
+      <p style="text-align:center;margin:14px 0 0"><button type="button" class="linkish hidden" id="hiddenToggle"></button></p>
+    </div>
+
+    <footer class="foot">
+      <p class="muted" id="storage"></p>
+      <p class="muted disclaimer hidden" id="standalone">Want the standalone versions of these apps, to run on their own without PageVault? Continue here: <a id="standaloneLink" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+      <p class="muted foot-brand" id="footBrand">PageVault · self-hosted · your data stays on your server</p>
+    </footer>
   </section>
 
   <!-- MANAGE APPS (admin) -->
@@ -167,6 +199,7 @@
       <p class="muted" style="margin:0">What you save in an app is stored on this server, privately for your account, and follows you to any device. Use the ⋯ menu on an app to export a backup copy.</p>
     </div>
   </section>
+  </main>
 </div>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>

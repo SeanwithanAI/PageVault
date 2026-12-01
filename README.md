@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--11--30-2563eb)
+![Version](https://img.shields.io/badge/version-2026--11--30%20mk3-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -16,7 +16,7 @@
 
 </div>
 
-![The app launcher a family member sees after signing in](docs/screenshots/launcher.png)
+![The PageVault home dashboard: greeting, clock and weather, quick stats, recently opened apps and the app grid](docs/screenshots/launcher.png)
 
 ---
 
@@ -249,6 +249,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-11-30 mk3** | **New home screen.** PageVault now looks like an app suite: a sidebar on computers and a bottom tab bar on phones, a dashboard with a greeting, the clock and weather, quick stats (your apps, most used, saved data, and for admins people and app updates), a **Jump back in** row of recently opened apps, and redesigned app cards. Press **/** or **Ctrl+K** to search apps. Refreshed sign-in page. Light and dark mode. |
 | **2026-11-30 mk2** | The relay can look up supplements for A Better Food Tracker in the **NIH Dietary Supplement Label Database**: barcodes, search and Supplement Facts labels, so vitamins and probiotics scan in browsers that block an app's own requests inside PageVault (Brave on iPhone). |
 | **2026-11-30 mk1** | The relay can look up foods for A Better Food Tracker: barcodes and search on **Open Food Facts**, and search on **USDA FoodData Central**. Browsers that block an app's own requests inside PageVault (Brave on iPhone) can now scan barcodes and search foods there too. |
 | **2026-11-30** | The PageVault button inside an app opens its menu on the first tap on phones. Before, the menu could close again right away (or a tap could land on a link in it), so it took several tries. |

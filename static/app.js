@@ -116,10 +116,21 @@
   });
 
   // ---------- tabs
+  var PAGES = {
+    manage: ["Manage apps", "Upload apps, set who can use them, and give each one a name and image."],
+    people: ["People", "Accounts on this PageVault and the apps each person can open."],
+    updates: ["Updates", "Keep your apps current from your GitHub repos."],
+    account: ["Account", "Your password and how your data is stored."]
+  };
   function showTab(name) {
     document.querySelectorAll("#tabs button").forEach(function (x) { x.classList.toggle("on", x.dataset.tab === name); });
+    var pg = PAGES[name];
+    $("pageHead").classList.toggle("hidden", !pg);
+    if (pg) { $("pageTitle").textContent = pg[0]; $("pageSub").textContent = pg[1]; }
+    document.title = pg ? pg[0] + " · PageVault" : "PageVault";
+    window.scrollTo(0, 0);
     ["apps", "manage", "people", "updates", "account"].forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== name); });
-    if (name === "apps") loadApps();
+    if (name === "apps") { loadApps(); loadDashUpdates(); }
     if (name === "manage") loadManage();
     if (name === "people") loadPeople();
     if (name === "updates") loadUpdates();
@@ -187,7 +198,8 @@
         (fav ? '<span class="favmark" title="Favorite" aria-label="Favorite">★</span>' : "") + appIcon(a, "icon") +
         '<div class="name">' + esc(a.title) + "</div>" +
         (a.description ? '<div class="desc">' + esc(a.description) + "</div>" : "") +
-        (u ? '<div class="used">' + esc(u) + "</div>" : "") +
+        (arranging ? "" : '<div class="tfoot"><span class="used">' + esc(u || (a.last_open ? "Opened " + when(a.last_open) : "Not opened yet")) + "</span>" +
+          '<span class="go" aria-hidden="true">Open <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>') +
         (arranging
           ? '<div class="arr" role="group" aria-label="Arrange ' + esc(a.title) + '">' +
             '<button type="button" data-mv="-1" data-id="' + a.id + '" aria-label="Move ' + esc(a.title) + ' earlier"' + (i === 0 ? " disabled" : "") + '>‹</button>' +
@@ -197,6 +209,65 @@
             '<button type="button" data-hide="' + a.id + '" class="' + (hid ? "on" : "") + '" aria-pressed="' + hid + '" title="' + (hid ? "Show on my launcher" : "Hide from my launcher") + '">' + (hid ? "Show" : "Hide") + "</button></div>"
           : '<button class="more" data-more="' + a.id + '" title="Options" aria-label="Options">⋯</button>') + "</a>";
     }).join("") : '<div class="card empty" style="grid-column:1/-1">No apps match “' + esc(search) + "”.</div>";
+    drawDash();
+  }
+
+  // ---------- dashboard: greeting, stat cards and "Jump back in"
+  var dash = { used: 0, updates: null, upErr: false };
+  var svgI = function (d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>"; };
+  var SI = {
+    apps: svgI('<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>'),
+    star: svgI('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'),
+    data: svgI('<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>'),
+    people: svgI('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.7 2.7 2.4 3 5.2"/>'),
+    upd: svgI('<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>')
+  };
+  function stat(icon, tone, label, value, sub, tab) {
+    var tag = tab ? 'button type="button" data-go="' + tab + '"' : "div";
+    return "<" + tag + ' class="stat ' + tone + '"><span class="si">' + icon + "</span>" +
+      '<span class="st"><span class="sl">' + esc(label) + '</span><span class="sv" title="' + esc(value) + '">' + esc(value) + "</span>" +
+      (sub ? '<span class="ss">' + esc(sub) + "</span>" : "") + "</span></" + (tab ? "button" : "div") + ">";
+  }
+  function drawDash() {
+    if (!me) return;
+    var visible = appList.filter(function (a) { return !has(prefs.hidden, a.id); });
+    $("appCount").textContent = visible.length ? visible.length : "";
+    var top = appList.slice().sort(function (a, b) { return (b.opens || 0) - (a.opens || 0); })[0];
+    var h = stat(SI.apps, "t-blue", "Your apps", String(visible.length), prefs.fav.length ? prefs.fav.length + " pinned" : "Available to you") +
+      stat(SI.star, "t-amber", "Most used", top && top.opens ? top.title : "—", top && top.opens ? "Opened " + top.opens + " time" + (top.opens === 1 ? "" : "s") : "Open an app to see it here") +
+      stat(SI.data, "t-green", "Saved data", dash.used ? size(dash.used) : "0 B", "Private to you");
+    if (me.is_admin) {
+      var members = people.length;
+      h += stat(SI.people, "t-violet", "People", members ? String(members) : "—", members === 1 ? "account" : "accounts", "people");
+      var u = dash.updates;
+      h += stat(SI.upd, u && (u.n || u.alert) ? "t-red" : "t-teal", "App updates",
+        dash.upErr ? "—" : u == null ? "…" : u.alert ? "Check token" : u.n ? u.n + " available" : u.connected ? "Up to date" : "Not set up",
+        u && u.last ? "Checked " + when(u.last) : "Tap to manage", "updates");
+    }
+    $("stats").innerHTML = h;
+    var rec = appList.filter(function (a) { return a.last_open && !has(prefs.hidden, a.id); })
+      .sort(function (a, b) { return b.last_open - a.last_open; }).slice(0, 4);
+    $("recentWrap").classList.toggle("hidden", !rec.length || arranging);
+    $("recent").innerHTML = rec.map(function (a) {
+      return '<a class="rc" href="' + esc(a.url) + '">' + appIcon(a, "icon") +
+        '<span class="rt"><b>' + esc(a.title) + "</b><small>" + esc(when(a.last_open)) + "</small></span></a>";
+    }).join("");
+  }
+  $("stats").addEventListener("click", function (e) { var b = e.target.closest("[data-go]"); if (b) showTab(b.dataset.go); });
+  function loadDashUpdates() {
+    if (!me || !me.is_admin) return;
+    api("/api/admin/updates").then(function (d) {
+      var n = (d.report || []).filter(function (r) { return r.status === "update" || r.status === "new"; }).length;
+      dash.updates = { n: n, last: d.last_check, alert: !!d.token_alert, connected: !!(d.config && d.config.repo) };
+      dash.upErr = false; drawDash();
+    }).catch(function () { dash.upErr = true; drawDash(); });
+  }
+  function greet() {
+    var d = new Date(), hr = d.getHours();
+    var part = hr < 5 ? "Good evening" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+    var name = me ? me.username.charAt(0).toUpperCase() + me.username.slice(1) : "";
+    $("greet").textContent = part + (name ? ", " + name : "");
+    $("heroDate").textContent = "PageVault · " + (me && me.is_admin ? "Admin dashboard" : "Your dashboard");
   }
   // custom order = what's on screen now (so switching from A–Z to My order and arranging keeps your place)
   function freezeOrder() { prefs.order = sortedApps().map(function (a) { return a.id; }); }
@@ -217,7 +288,11 @@
       appList = d.apps;
       if (d.prefs) prefs = d.prefs;
       drawApps();
-      $("storage").textContent = d.storage.used ? "Your saved data: " + size(d.storage.used) + (d.storage.quota ? " of " + size(d.storage.quota) : "") : "";
+      dash.used = d.storage.used || 0;
+      $("storage").textContent = d.storage.quota ? "Your saved data: " + size(d.storage.used) + " of " + size(d.storage.quota) : "";
+      var n = appList.length;
+      $("heroSub").textContent = n ? "You have " + n + " app" + (n === 1 ? "" : "s") + " ready. Everything you save stays on your own server." : "Your private app suite.";
+      drawDash();
       if (d.standalone) { $("standaloneLink").href = d.standalone; $("standaloneLink").textContent = d.standalone.replace(/^https?:\/\//, "").replace(/\?.*$/, ""); }
       $("standalone").classList.toggle("hidden", !d.standalone);
       startClock();
@@ -234,6 +309,15 @@
     drawApps();
   };
   $("appSearch").oninput = function () { search = $("appSearch").value; drawApps(); };
+  document.addEventListener("keydown", function (e) {
+    var t = e.target, typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    var k = (e.key === "k" || e.key === "K") && (e.ctrlKey || e.metaKey);
+    if ((e.key === "/" && !typing) || k) {
+      if ($("tab-apps").classList.contains("hidden") || $("appBar").classList.contains("hidden") || dlg.open) return;
+      e.preventDefault(); $("appSearch").focus(); $("appSearch").select();
+    }
+  });
+  if (!window.matchMedia || !matchMedia("(hover: hover)").matches) $("kbdHint").classList.add("hidden");
   $("hiddenToggle").onclick = function () { showHidden = !showHidden; drawApps(); };
 
   // arrange mode: buttons, and drag (mouse and touch) by the grip
@@ -291,6 +375,7 @@
     var d = new Date();
     $("today").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
     $("now").textContent = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: hour12() });
+    greet();
   }
   function startClock() {
     drawClock();
@@ -737,7 +822,7 @@
   }
   function markUpdatesTab(on) {
     var b = document.querySelector('#tabs button[data-tab="updates"]');
-    if (b) b.innerHTML = "Updates" + (on ? ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--danger);vertical-align:2px" title="Token needs attention"></span>' : "");
+    if (b) { b.classList.toggle("alert", !!on); b.title = on ? "Your GitHub token needs attention" : ""; }
   }
 
   // ================= ACCOUNT
@@ -752,10 +837,13 @@
     if (!d.user) { location.href = "/login"; return; }
     me = d.user;
     $("who").textContent = me.username;
-    var brand = document.querySelector(".brand");
-    if (brand && d.version) { var v = document.createElement("span"); v.className = "chip"; v.title = "PageVault version"; v.textContent = d.version; brand.appendChild(v); }
+    $("role").textContent = me.is_admin ? "Administrator" : "Member";
+    $("avatar").textContent = (me.username[0] || "?").toUpperCase();
+    $("avatar").style.background = "linear-gradient(135deg,hsl(" + hue(me.username) + ",70%,55%),hsl(" + ((hue(me.username) + 40) % 360) + ",70%,45%))";
+    if (d.version) { $("ver").textContent = "Version " + d.version; $("footBrand").textContent = "PageVault " + d.version + " · self-hosted · your data stays on your server"; }
+    greet();
     if (me.must_change) {
-      $("tabs").classList.add("hidden");
+      document.body.classList.add("forcepw");
       $("tab-apps").classList.add("hidden");
       $("forcePw").classList.remove("hidden");
       $("forceForm").onsubmit = function (e) {
@@ -769,7 +857,7 @@
       return;
     }
     document.querySelectorAll(".admin-only").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
-    if (me.is_admin) api("/api/admin/apps").then(function (r) { people = r.users; }).catch(function () {});
+    if (me.is_admin) { api("/api/admin/apps").then(function (r) { people = r.users; drawDash(); }).catch(function () {}); loadDashUpdates(); }
     if (me.is_admin && d.token_alert) { markUpdatesTab(true); setTimeout(function () { showTokenAlert(d.token_alert); }, 400); }
     loadApps();
   }).catch(fail);
