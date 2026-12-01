@@ -4,12 +4,14 @@
 #
 # Updates: when a new PageVault is released, TrueNAS shows "Update available" on the app.
 # Click it, then Update. Your apps and data are never touched.
+# Don't want to wait for the badge? Stop the app, then Start it: it downloads the newest version.
 #
 # Paths are set for this server:  Storage/Configs/PageVault/{apps,data}
 # To use other datasets, change the LEFT side of each "volumes" line only.
 services:
   pagevault:
     image: ghcr.io/seanwithanai/pagevault:latest   # ready-made PageVault image, rebuilt on every release
+    pull_policy: always                # fetch the newest image whenever the app starts, so Stop/Start always updates
     user: "568:568"                    # TrueNAS built-in "apps" user
     restart: unless-stopped
     ports:
