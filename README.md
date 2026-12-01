@@ -130,7 +130,9 @@ docker run -d --name pagevault --restart unless-stopped -p 8090:8080 \
 
 Every PageVault release is published as a new image. Your apps and data live outside it and are never touched by an update.
 
-**TrueNAS:** when a release is out, **Apps → Installed** shows **Update available** on `pagevault` (TrueNAS checks for you). Click the app, then **Update**. The new version number appears next to the PageVault name on the home screen. If the badge doesn't appear, make sure **Apps → Configuration → Settings → Check for docker image updates** is on. TrueNAS only checks every so often, so to update right away, **Stop** the app and **Start** it again: with `pull_policy: always` in the YAML (included in `truenas-app.yaml`), starting it downloads the newest version. Older installs: add that line under `image:` via **Edit**.
+**TrueNAS:** when a release is out, **Apps → Installed** shows **Update available** on `pagevault` (TrueNAS checks for you). Click the app, then **Update**. The new version number appears next to the PageVault name on the home screen. If the badge doesn't appear, make sure **Apps → Configuration → Settings → Check for docker image updates** is on. TrueNAS only checks every so often. To update right away: **Apps → Configuration → Manage Container Images → Pull Image**, enter `ghcr.io/seanwithanai/pagevault` with tag `latest`, then open the app and **Stop** and **Start** it. (Don't add `pull_policy: always` to the YAML: TrueNAS would then need internet every time it starts PageVault, so it could fail to start after a reboot or during an outage.)
+
+**Works offline.** PageVault starts and runs with no internet connection: sign-in, the home screen and all your apps and data are served from your server. Only the weather and GitHub app updates need internet, and they show a short message until it's back.
 
 **Docker, by hand:** in the folder with `docker-compose.yml`:
 

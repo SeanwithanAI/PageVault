@@ -4,16 +4,15 @@
 #
 # Updates: when a new PageVault is released, TrueNAS shows "Update available" on the app.
 # Click it, then Update. Your apps and data are never touched.
-# Don't want to wait for the badge? Stop the app, then Start it: it downloads the newest version.
-# (Because of pull_policy: always, PageVault needs internet to start. If it won't start during an
-#  internet outage, put a # in front of that line, Save, and remove the # once you're back online.)
+# Update right away (without waiting for the badge): Apps -> Configuration -> Manage Container Images
+#   -> Pull Image -> ghcr.io/seanwithanai/pagevault (tag: latest), then Stop and Start the app.
+# PageVault starts normally with no internet; only the weather and GitHub app updates need it.
 #
 # Paths are set for this server:  Storage/Configs/PageVault/{apps,data}
 # To use other datasets, change the LEFT side of each "volumes" line only.
 services:
   pagevault:
     image: ghcr.io/seanwithanai/pagevault:latest   # ready-made PageVault image, rebuilt on every release
-    pull_policy: always                # fetch the newest image whenever the app starts, so Stop/Start always updates
     user: "568:568"                    # TrueNAS built-in "apps" user
     restart: unless-stopped
     ports:
