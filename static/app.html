@@ -10,9 +10,27 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/splash.js"></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <div class="sp-in">
+    <div class="sp-glow"></div>
+    <svg class="sp-logo" viewBox="0 0 64 64" width="112" height="112">
+      <defs><linearGradient id="spg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2563eb"/><stop offset=".55" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+        <linearGradient id="sph" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+      <g class="sp-base"><rect width="64" height="64" rx="15" fill="url(#spg)"/><rect width="64" height="64" rx="15" fill="url(#sph)"/></g>
+      <rect class="sp-t sp-t1" x="14" y="14" width="15" height="15" rx="4.5" fill="#fff"/>
+      <rect class="sp-t sp-t2" x="35" y="14" width="15" height="15" rx="4.5" fill="#fff" fill-opacity=".72"/>
+      <rect class="sp-t sp-t3" x="14" y="35" width="15" height="15" rx="4.5" fill="#fff" fill-opacity=".72"/>
+      <g class="sp-dial"><circle cx="42.5" cy="42.5" r="8.5" fill="#fff"/><circle cx="42.5" cy="41" r="2.4" fill="#4f46e5"/><path d="M41.4 42.5h2.2l.7 4.2h-3.6z" fill="#5b3fe6"/></g>
+      <rect class="sp-shine" x="-40" y="-10" width="18" height="90" fill="#fff" opacity=".35" transform="rotate(20)"/>
+    </svg>
+    <div class="sp-name">PageVault</div>
+    <div class="sp-tag">Your private app suite</div>
+  </div>
+</div>
 <div class="shell">
   <aside class="side">
     <div class="brand"><img src="/static/favicon.svg" alt="" width="34" height="34"><div><b>PageVault</b><small>App Suite</small></div></div>

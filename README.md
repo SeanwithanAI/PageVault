@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--11--30%20mk4-2563eb)
+![Version](https://img.shields.io/badge/version-2026--11--30%20mk5-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -238,6 +238,7 @@ static/
   sdk.js             injected into every app: server storage, files, conflict protection
   style.css          styles (light and dark)
   favicon.svg        logo
+  splash.js          plays the logo intro once per visit
   icon-*.png, apple-touch-icon.png, manifest.webmanifest   home-screen icons for phones
 truenas-app.yaml     TrueNAS "Install via YAML" definition
 docker-compose.yml   Docker setup (with optional automatic updates)
@@ -250,6 +251,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-11-30 mk5** | **Logo intro.** Opening PageVault plays a short, warm animation of the logo (the tiles pop in, the vault dial turns into place), then fades into the home screen. It plays once per visit, not on every reload, and is reduced to a simple fade if your device is set to reduce motion. |
 | **2026-11-30 mk4** | **New logo**: app tiles with a vault dial, in the dashboard's blue-to-violet colors. Adding PageVault to a phone's home screen now shows the logo as a proper app icon. |
 | **2026-11-30 mk3** | **New home screen.** PageVault now looks like an app suite: a sidebar on computers and a bottom tab bar on phones, a dashboard with a greeting, the clock and weather, quick stats (your apps, most used, saved data, and for admins people and app updates), a **Jump back in** row of recently opened apps, and redesigned app cards. Press **/** or **Ctrl+K** to search apps. Refreshed sign-in page. Light and dark mode. |
 | **2026-11-30 mk2** | The relay can look up supplements for A Better Food Tracker in the **NIH Dietary Supplement Label Database**: barcodes, search and Supplement Facts labels, so vitamins and probiotics scan in browsers that block an app's own requests inside PageVault (Brave on iPhone). |

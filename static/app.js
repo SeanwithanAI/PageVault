@@ -833,6 +833,20 @@
   };
 
   // ================= boot
+  // logo intro: let it play at least 1.9 s, then fade into the dashboard once it's ready
+  var splashDone = false;
+  function hideSplash() {
+    var sp = $("splash");
+    if (splashDone || !sp) return;
+    splashDone = true;
+    var left = Math.max(0, 1900 - (Date.now() - (window.__pvSplashStart || 0)));
+    if (document.documentElement.classList.contains("nosplash")) left = 0;
+    setTimeout(function () {
+      sp.classList.add("out");
+      setTimeout(function () { sp.remove(); }, 600);
+    }, left);
+  }
+  setTimeout(hideSplash, 4000);
   api("/api/me").then(function (d) {
     if (!d.user) { location.href = "/login"; return; }
     me = d.user;
@@ -846,6 +860,7 @@
       document.body.classList.add("forcepw");
       $("tab-apps").classList.add("hidden");
       $("forcePw").classList.remove("hidden");
+      hideSplash();
       $("forceForm").onsubmit = function (e) {
         e.preventDefault();
         $("fpErr").textContent = "";
@@ -859,6 +874,6 @@
     document.querySelectorAll(".admin-only").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
     if (me.is_admin) { api("/api/admin/apps").then(function (r) { people = r.users; drawDash(); }).catch(function () {}); loadDashUpdates(); }
     if (me.is_admin && d.token_alert) { markUpdatesTab(true); setTimeout(function () { showTokenAlert(d.token_alert); }, 400); }
-    loadApps();
-  }).catch(fail);
+    loadApps().then(hideSplash, hideSplash);
+  }).catch(function (e) { hideSplash(); fail(e); });
 })();
