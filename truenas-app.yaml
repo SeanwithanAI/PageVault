@@ -5,6 +5,8 @@
 # Updates: when a new PageVault is released, TrueNAS shows "Update available" on the app.
 # Click it, then Update. Your apps and data are never touched.
 # Don't want to wait for the badge? Stop the app, then Start it: it downloads the newest version.
+# (Because of pull_policy: always, PageVault needs internet to start. If it won't start during an
+#  internet outage, put a # in front of that line, Save, and remove the # once you're back online.)
 #
 # Paths are set for this server:  Storage/Configs/PageVault/{apps,data}
 # To use other datasets, change the LEFT side of each "volumes" line only.
