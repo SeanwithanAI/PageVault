@@ -25,6 +25,14 @@
  *   PageStore.relay(url[, {auth}]) -> Promise<JSON>: fetch an allowed outside service through the
  *                                 server (Steam's Web API, RAWG, SteamGridDB with {auth: key}, Open Food Facts, USDA FoodData Central, NIH DSLD), for services that block
  *                                 web pages or browsers that block an app's own requests
+ *   PageStore.shared           -> shared spaces: data several people use together in this app (a household budget...).
+ *       .list() -> {spaces:[{id, name, owner, me:'member'|'invited', invitedBy, members:[{user, status}]}], me}
+ *       .create(name) / .invite(id, username) / .accept(id) / .leave(id) / .remove(id, username) / .rename(id, name)
+ *       .get(id, since) -> {items:{key: value}, gone:[keys], ver, full}  (everything changed after version "since")
+ *       .put(id, {key: value}, [keys to remove]) -> {ver}               (last save wins for each key)
+ *   PageStore.bank             -> read-only bank sync through SimpleFIN; the bank key stays on the server
+ *       .status() / .connect(setupToken) / .disconnect() -> {connected, since, last, left}
+ *       .fetch({start, end, pending}) -> {accounts:[{id, name, org, balance, transactions:[...]}], errors}
  *   PageStore.user             -> signed-in username (or null)
  *   PageStore.ready            -> already-resolved Promise (data is preloaded)
  */
@@ -219,6 +227,18 @@
     } catch (e) { /* best effort */ }
   }
 
+  // a JSON message to one of the server's app services (relay, shared spaces, bank sync)
+  function rpc(url, msg) {
+    if (!url) return Promise.reject(new Error("Sign in to PageVault to use this."));
+    var body = JSON.stringify(msg);
+    return send(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: body }, { pv_body: body })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) { var e = new Error((j && j.error) || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; }
+          return j;
+        });
+      });
+  }
   function makeStore(persist) {
     var mem = persist ? null : Object.create(null);
     function bag() { return persist ? data : mem; }
@@ -275,18 +295,27 @@
         }
       },
       relay: function (url, opts) {
-        if (!cfg.relay) return Promise.reject(new Error("Sign in to PageVault to use this."));
         var msg = { url: String(url) };
         if (opts && opts.auth) msg.auth = String(opts.auth);   // SteamGridDB key, sent as "Authorization: Bearer"
-        var body = JSON.stringify(msg);
-        return send(cfg.relay, { method: "POST", headers: { "Content-Type": "text/plain" }, body: body }, { pv_body: body })
-          .then(function (r) {
-            return r.json().catch(function () { return {}; }).then(function (j) {
-              if (!r.ok) { var e = new Error((j && j.error) || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; }
-              return j;
-            });
-          });
+        return rpc(cfg.relay, msg);
       },
+      shared: cfg.space ? {
+        list: function () { return rpc(cfg.space, { a: "list" }); },
+        create: function (name) { return rpc(cfg.space, { a: "create", name: name }); },
+        invite: function (id, user) { return rpc(cfg.space, { a: "invite", id: id, user: user }); },
+        accept: function (id) { return rpc(cfg.space, { a: "accept", id: id }); },
+        leave: function (id) { return rpc(cfg.space, { a: "leave", id: id }); },
+        remove: function (id, user) { return rpc(cfg.space, { a: "remove", id: id, user: user }); },
+        rename: function (id, name) { return rpc(cfg.space, { a: "rename", id: id, name: name }); },
+        get: function (id, since) { return rpc(cfg.space, { a: "get", id: id, since: since || 0 }); },
+        put: function (id, set, remove) { return rpc(cfg.space, { a: "put", id: id, set: set || {}, remove: remove || [] }); }
+      } : null,
+      bank: cfg.bank ? {
+        status: function () { return rpc(cfg.bank, { a: "status" }); },
+        connect: function (token) { return rpc(cfg.bank, { a: "connect", token: token }); },
+        disconnect: function () { return rpc(cfg.bank, { a: "disconnect" }); },
+        fetch: function (o) { o = o || {}; return rpc(cfg.bank, { a: "fetch", start: o.start, end: o.end, pending: !!o.pending }); }
+      } : null,
       user: cfg.user || null,
       page: cfg.page || null
     };

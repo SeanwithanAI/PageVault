@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--11--30%20mk5-2563eb)
+![Version](https://img.shields.io/badge/version-2026--12--09-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -48,6 +48,8 @@ It's one Python file and a `static/` folder, using only the Python standard libr
 - **Standalone versions note.** Small print at the bottom of the launcher points to the GitHub repositories for anyone who wants to run the apps on their own, without PageVault.
 - **Date, time and weather.** The bottom of the launcher shows the date, a live clock and today's weather: temperature, conditions, high/low, chance of rain, wind and sunrise/sunset. Each person sets their own city or ZIP code (°F/°C and a 12/24-hour clock too). The server fetches the weather from [Open-Meteo](https://open-meteo.com) (free, no key) and caches it for 15 minutes, so the TrueNAS app needs internet access, which it already uses for GitHub updates.
 - **Their own data.** Each person's data in each app is private to them.
+- **Shared with someone.** Apps can also keep data that a few people use together, such as a household budget in A Better Ledger. Each person still signs in with their own account; one invites the other by username from inside the app, and changes show up for both.
+- **Bank sync.** Apps can read bank and credit card transactions through [SimpleFIN Bridge](https://bridge.simplefin.org) (read-only, $15 a year). PageVault keeps each person's bank key on the server, encrypted, and never sends it to a browser.
 - **Backups.** Each app's ⋯ menu lets a person **export, restore or erase** their own data.
 - **Own password.** New accounts must choose their own password at first sign-in.
 
@@ -182,7 +184,22 @@ PageStore.user                                 // signed-in username
 PageStore.persistent                           // false for signed-out visitors
 const owned = await PageStore.relay(url);      // fetch an allowed outside service through the server
 const art = await PageStore.relay(url, {auth: key}); // SteamGridDB only: sends your key as a Bearer token
+
+// shared spaces: data a few people use together in this app
+const {spaces, me} = await PageStore.shared.list();  // yours and invitations: {id, name, owner, me:'member'|'invited', members}
+const {id} = await PageStore.shared.create("Our household");
+await PageStore.shared.invite(id, "alex");          // they accept with PageStore.shared.accept(id)
+await PageStore.shared.put(id, {"t:42": json}, ["t:41"]);    // save and remove keys (last save wins per key)
+const {items, gone, ver} = await PageStore.shared.get(id, lastVer); // everything changed after lastVer
+
+// bank sync through SimpleFIN (read-only); the bank key stays on the server
+await PageStore.bank.connect(setupToken);          // a setup token from the SimpleFIN Bridge
+const {accounts} = await PageStore.bank.fetch({start: unixSeconds}); // accounts with balances and transactions
 ```
+
+**Shared spaces (`PageStore.shared`).** Each space belongs to one app. A member invites someone by their PageVault username (they must be able to open the app), and that person accepts from inside the app. Members can read and change everything in the space; anyone can leave, and the person who set it up can remove others. A space with no members left is deleted. Every change gets the space's next version number, so an app can ask for just what changed.
+
+**Bank sync (`PageStore.bank`).** The person pastes a SimpleFIN setup token; PageVault claims it and keeps the access key in the database, encrypted with `secret.key`. Only `*.simplefin.org` addresses are used. Each person has their own connection, and PageVault stops at 24 updates a day per person (SimpleFIN's own limit).
 
 **Relay (`PageStore.relay`).** Some services, such as Steam's Web API, only answer servers, and some browsers (Brave on iPhone) block an app's own requests. `PageStore.relay(url)` asks PageVault to fetch the address and hand back the JSON. It only reaches these services:
 
@@ -224,6 +241,8 @@ By default there's **no limit** on how much people save: the only limit is the f
 - Passwords are hashed with **scrypt**. Sign-in is rate-limited, admin actions are protected against cross-site requests, and admin checks are enforced on the server.
 - Zip uploads are checked for unsafe paths and zip bombs. Logos and attachments are type-checked and served sandboxed.
 - The GitHub token is stored only in the `data` dataset and is never sent to browsers.
+- Bank sync keys are encrypted with `secret.key` (so losing that file means connecting the bank again), are only sent to SimpleFIN, and are never sent to browsers.
+- Shared spaces only let in people who were invited and accepted, and only through the app the space belongs to.
 - Weather lookups go from the server to Open-Meteo with only the rounded coordinates of the place a person picked. A person's location is saved only in their own launcher settings, and browsers never contact the weather service directly.
 
 ## Backups
@@ -253,6 +272,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-09** | **Shared spaces and bank sync for apps.** Apps can keep data that a few people use together: one person invites another by username from inside the app, and changes show up for both. A Better Ledger uses this to share accounts and a household budget with a partner. Apps can also bring in bank and credit card transactions through SimpleFIN Bridge (read-only); the bank key stays on the server, encrypted. |
 | **2026-11-30 mk5** | **Logo intro.** Opening PageVault plays a short, warm animation of the logo (the tiles pop in, the vault dial turns into place), then fades into the home screen. It plays once per visit, not on every reload, and is reduced to a simple fade if your device is set to reduce motion. |
 | **2026-11-30 mk4** | **New logo**: app tiles with a vault dial, in the dashboard's blue-to-violet colors. Adding PageVault to a phone's home screen now shows the logo as a proper app icon. |
 | **2026-11-30 mk3** | **New home screen.** PageVault now looks like an app suite: a sidebar on computers and a bottom tab bar on phones, a dashboard with a greeting, the clock and weather, quick stats (your apps, most used, saved data, and for admins people and app updates), a **Jump back in** row of recently opened apps, and redesigned app cards. Press **/** or **Ctrl+K** to search apps. Refreshed sign-in page. Light and dark mode. |

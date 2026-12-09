@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-11-30 mk5"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-09"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 
 # --------------------------------------------------------------------------- config
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -135,7 +135,25 @@ CREATE TABLE IF NOT EXISTS app_usage(
   PRIMARY KEY(user_id, page_id));
 CREATE TABLE IF NOT EXISTS update_log(
   id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, page_id INTEGER, title TEXT NOT NULL,
-  version TEXT NOT NULL, path TEXT NOT NULL, how TEXT NOT NULL);
+  version TEXT NOT NULL, path TEXT NOT NULL, how TEXT NOT NULL);CREATE TABLE IF NOT EXISTS spaces(
+  id INTEGER PRIMARY KEY, page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS space_members(
+  space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'member', invited_by INTEGER, since INTEGER NOT NULL,
+  PRIMARY KEY(space_id, user_id));
+CREATE TABLE IF NOT EXISTS space_kv(
+  space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  k TEXT NOT NULL, v TEXT NOT NULL, updated INTEGER NOT NULL, ver INTEGER NOT NULL, by_user INTEGER,
+  PRIMARY KEY(space_id, k));
+CREATE TABLE IF NOT EXISTS space_gone(
+  space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  k TEXT NOT NULL, ver INTEGER NOT NULL, PRIMARY KEY(space_id, k));
+CREATE TABLE IF NOT EXISTS bank_links(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enc TEXT NOT NULL, created INTEGER NOT NULL, last INTEGER NOT NULL DEFAULT 0, calls TEXT NOT NULL DEFAULT '[]');
 """
 
 
@@ -922,6 +940,172 @@ def relay_fetch(url, auth=None):
         return (code if code >= 400 else 502), {"error": "That service answered with something other than JSON (HTTP %d)." % code}
 
 
+# --------------------------------------------------------------------------- shared spaces
+# An app can keep some of its data in a shared space that several people use together (for example a
+# household in A Better Ledger). Each space belongs to one app. People join by invitation: a member
+# invites someone by their PageVault username, and that person accepts from inside the app. Every saved
+# value gets the space's next sequence number, so an app can ask for "everything changed since N".
+SPACE_MAX_PER_USER = 5
+SPACE_NAME_MAX = 60
+
+
+def space_role(conn, sid, uid, pid):
+    """The person's status in a space of this app: 'member', 'invited' or None."""
+    r = conn.execute("SELECT m.status FROM space_members m JOIN spaces s ON s.id=m.space_id "
+                     "WHERE m.space_id=? AND m.user_id=? AND s.page_id=?", (sid, uid, pid)).fetchone()
+    return r["status"] if r else None
+
+
+def space_list(conn, uid, pid):
+    out = []
+    for s in conn.execute("SELECT s.*, m.status, u.username AS owner FROM spaces s "
+                          "JOIN space_members m ON m.space_id=s.id AND m.user_id=? "
+                          "LEFT JOIN users u ON u.id=s.owner_id WHERE s.page_id=? ORDER BY s.id", (uid, pid)):
+        members = [{"user": r["username"], "status": r["status"]} for r in conn.execute(
+            "SELECT u.username, m.status FROM space_members m JOIN users u ON u.id=m.user_id "
+            "WHERE m.space_id=? ORDER BY m.since, u.username", (s["id"],))]
+        inviter = None
+        if s["status"] == "invited":
+            r = conn.execute("SELECT u.username FROM space_members m JOIN users u ON u.id=m.invited_by "
+                             "WHERE m.space_id=? AND m.user_id=?", (s["id"], uid)).fetchone()
+            inviter = r["username"] if r else None
+        out.append({"id": s["id"], "name": s["name"], "owner": s["owner"], "me": s["status"],
+                    "invitedBy": inviter, "members": members, "created": s["created"]})
+    return out
+
+
+def space_drop_if_empty(conn, sid):
+    if not conn.execute("SELECT 1 FROM space_members WHERE space_id=? AND status='member'", (sid,)).fetchone():
+        conn.execute("DELETE FROM spaces WHERE id=?", (sid,))
+
+
+# --------------------------------------------------------------------------- bank sync (SimpleFIN)
+# Read-only bank and credit card transactions through SimpleFIN (https://www.simplefin.org). The person
+# pastes a setup token from the SimpleFIN Bridge; PageVault claims the access URL and keeps it on the
+# server, encrypted with secret.key, so the key that reads their accounts never reaches a browser.
+# SimpleFIN allows about 24 requests a day, so PageVault stops at that many per person.
+BANK_PER_DAY = 24
+BANK_MAX_BYTES = 16 << 20
+
+
+def bank_host_ok(u):
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and u.port in (None, 443) and (host == "simplefin.org" or host.endswith(".simplefin.org"))
+
+
+def _bank_keys():
+    return (hmac.new(SECRET, b"pagevault bank enc", hashlib.sha256).digest(),
+            hmac.new(SECRET, b"pagevault bank mac", hashlib.sha256).digest())
+
+
+def _keystream(key, nonce, n):
+    out, i = bytearray(), 0
+    while len(out) < n:
+        out += hmac.new(key, nonce + i.to_bytes(8, "big"), hashlib.sha256).digest()
+        i += 1
+    return bytes(out[:n])
+
+
+def seal(text):
+    ek, mk = _bank_keys()
+    nonce, pt = secrets.token_bytes(16), text.encode()
+    ct = bytes(a ^ b for a, b in zip(pt, _keystream(ek, nonce, len(pt))))
+    tag = hmac.new(mk, nonce + ct, hashlib.sha256).digest()[:16]
+    return base64.b64encode(nonce + ct + tag).decode()
+
+
+def unseal(blob):
+    ek, mk = _bank_keys()
+    raw = base64.b64decode(blob)
+    nonce, ct, tag = raw[:16], raw[16:-16], raw[-16:]
+    if not hmac.compare_digest(tag, hmac.new(mk, nonce + ct, hashlib.sha256).digest()[:16]):
+        raise ValueError("bank key doesn't match secret.key")
+    return bytes(a ^ b for a, b in zip(ct, _keystream(ek, nonce, len(ct)))).decode()
+
+
+def bank_split(access):
+    """https://user:pass@host/path -> (url without credentials, Basic auth header)."""
+    u = urllib.parse.urlsplit(access)
+    if not bank_host_ok(u) or not u.username or u.password is None:
+        raise ValueError("not a SimpleFIN access URL")
+    host = u.hostname + (":%d" % u.port if u.port else "")
+    plain = urllib.parse.urlunsplit((u.scheme, host, u.path.rstrip("/"), "", ""))
+    cred = base64.b64encode(("%s:%s" % (urllib.parse.unquote(u.username), urllib.parse.unquote(u.password))).encode()).decode()
+    return plain, "Basic " + cred
+
+
+def bank_claim(token):
+    """A setup token (base64 of a claim URL) or an access URL pasted directly -> access URL."""
+    token = re.sub(r"\s+", "", token or "")
+    if token.lower().startswith("https://") and "@" in token:
+        bank_split(token)
+        return token
+    try:
+        claim = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_" if ("-" in token or "_" in token) else None).decode()
+    except Exception:
+        raise HTTPError(400, "That doesn't look like a SimpleFIN setup token. Copy the whole token from the SimpleFIN Bridge.")
+    u = urllib.parse.urlsplit(claim)
+    if not bank_host_ok(u):
+        raise HTTPError(400, "That token doesn't point to SimpleFIN, so PageVault won't use it.")
+    req = urllib.request.Request(claim, data=b"", method="POST", headers={"User-Agent": "PageVault/%s" % VERSION, "Content-Length": "0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            access = r.read(4096).decode().strip()
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            raise HTTPError(400, "SimpleFIN says this setup token was already used or has expired. Make a new one in the SimpleFIN Bridge.")
+        raise HTTPError(502, "SimpleFIN answered with an error (HTTP %d). Try again in a minute." % e.code)
+    except Exception:
+        raise HTTPError(502, "Couldn't reach SimpleFIN from the PageVault server. Check that it can reach the internet.")
+    try:
+        bank_split(access)
+    except ValueError:
+        raise HTTPError(502, "SimpleFIN sent back something unexpected. Make a new setup token and try again.")
+    return access
+
+
+def bank_accounts(access, start, end=None, pending=False):
+    plain, auth = bank_split(access)
+    q = {"start-date": str(int(start))}
+    if end:
+        q["end-date"] = str(int(end))
+    if pending:
+        q["pending"] = "1"
+    req = urllib.request.Request(plain + "/accounts?" + urllib.parse.urlencode(q),
+                                 headers={"Authorization": auth, "Accept": "application/json", "User-Agent": "PageVault/%s" % VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read(BANK_MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise HTTPError(409, "SimpleFIN no longer accepts this connection (it was removed or expired). Connect again with a new setup token.")
+        if e.code == 402:
+            raise HTTPError(402, "Your SimpleFIN subscription needs attention. Check your account at the SimpleFIN Bridge.")
+        raise HTTPError(502, "SimpleFIN answered with an error (HTTP %d). Try again later." % e.code)
+    except Exception:
+        raise HTTPError(502, "Couldn't reach SimpleFIN from the PageVault server. Check that it can reach the internet.")
+    if len(raw) > BANK_MAX_BYTES:
+        raise HTTPError(502, "SimpleFIN sent more than PageVault will pass along. Pick a shorter date range.")
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise HTTPError(502, "SimpleFIN sent back something other than JSON.")
+    accts = []
+    for a in d.get("accounts") or []:
+        if not isinstance(a, dict):
+            continue
+        org = a.get("org") or {}
+        txs = []
+        for t in a.get("transactions") or []:
+            if isinstance(t, dict):
+                txs.append({k: t.get(k) for k in ("id", "posted", "amount", "description", "payee", "memo", "pending", "transacted_at") if k in t})
+        accts.append({"id": a.get("id"), "name": a.get("name"), "org": org.get("name") or org.get("domain") or "",
+                      "currency": a.get("currency"), "balance": a.get("balance"),
+                      "available": a.get("available-balance"), "balanceDate": a.get("balance-date"), "transactions": txs})
+    errs = [str(e)[:300] for e in (d.get("errors") or [])][:20]
+    return {"accounts": accts, "errors": errs}
+
+
 # --------------------------------------------------------------------------- handler
 class Handler(BaseHTTPRequestHandler):
     server_version = "PageVault/1.0"
@@ -1199,6 +1383,12 @@ class Handler(BaseHTTPRequestHandler):
         if rel == "__relay__":
             self.form_mode()
             return self.route_relay(method, tok)
+        if rel == "__space__":
+            self.form_mode()
+            return self.route_space(method, tok)
+        if rel == "__bank__":
+            self.form_mode()
+            return self.route_bank(method, tok)
         if rel == "__source__" and method in ("GET", "HEAD"):
             # the app's own file, exactly as stored (without PageVault's additions), for "Download this app"
             if not tok:
@@ -1288,6 +1478,8 @@ class Handler(BaseHTTPRequestHandler):
                    "store": "/v/%s/__store__" % token if token else None,
                    "files": "/v/%s/__files__" % token if token else None,
                    "relay": "/v/%s/__relay__" % token if token else None,
+                   "space": "/v/%s/__space__" % token if token else None,
+                   "bank": "/v/%s/__bank__" % token if token else None,
                    "source": "/v/%s/__source__" % token if token and page["files"] == 1 else None,
                    "user": viewer["username"] if viewer else None,
                    "page": page["slug"],
@@ -1445,6 +1637,193 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "Too many requests at once. Wait a minute and try again."}, 429)
         code, body = relay_fetch(url, auth) if auth else relay_fetch(url)
         return self.send_json(body, code)
+
+    # ---- shared spaces and bank sync: JSON messages, like the relay
+    def app_message(self, method, tok, limit=65536):
+        """Common start for an app's POSTed JSON message: CORS, sign-in and access checks. -> (viewer, page, message)"""
+        self.extra_headers.update({"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
+                                   "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400",
+                                   "Cache-Control": "no-store"})
+        if method == "OPTIONS":
+            self.respond(204)
+            return None
+        if method != "POST":
+            raise HTTPError(405, "Method not allowed")
+        if not tok or tok[2]:
+            raise HTTPError(401, "expired")
+        uid, pid, _ = tok
+        page = self.page_by_id(pid)
+        viewer = self.conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not page or not viewer or viewer["must_change"] or not can_view(self.conn, viewer, page):
+            raise HTTPError(403, "forbidden")
+        if (self.headers.get("Content-Type") or "").startswith("multipart/form-data"):
+            fields, _ = parse_multipart(self.headers.get("Content-Type"), self.read_body(limit))
+            raw = fields.get("pv_body") or "{}"
+        else:
+            raw = self.read_body(limit).decode("utf-8", "replace") or "{}"
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            raise HTTPError(400, "Invalid JSON")
+        if not isinstance(d, dict):
+            raise HTTPError(400, "Invalid message")
+        return viewer, page, d
+
+    def route_space(self, method, tok):
+        got = self.app_message(method, tok, max(MAX_VALUE * 4, 32 << 20) if MAX_VALUE else 64 << 20)
+        if not got:
+            return
+        viewer, page, d = got
+        c, uid, pid, a = self.conn, viewer["id"], page["id"], d.get("a")
+        try:
+            sid = int(d.get("id") or 0)
+        except (TypeError, ValueError):
+            sid = 0
+        err = lambda msg, code=400: self.send_json({"error": msg}, code)
+        if a == "list":
+            return self.send_json({"spaces": space_list(c, uid, pid), "me": viewer["username"]})
+        if a == "create":
+            name = str(d.get("name") or "").strip()[:SPACE_NAME_MAX] or "Shared"
+            n = c.execute("SELECT COUNT(*) FROM space_members m JOIN spaces s ON s.id=m.space_id "
+                          "WHERE m.user_id=? AND s.page_id=?", (uid, pid)).fetchone()[0]
+            if n >= SPACE_MAX_PER_USER:
+                return err("You're already in %d shared spaces for this app. Leave one first." % n)
+            cur = c.execute("INSERT INTO spaces(page_id, name, owner_id, created, seq) VALUES(?,?,?,?,0)", (pid, name, uid, now()))
+            c.execute("INSERT INTO space_members(space_id, user_id, status, invited_by, since) VALUES(?,?, 'member', NULL, ?)",
+                      (cur.lastrowid, uid, now()))
+            c.commit()
+            return self.send_json({"id": cur.lastrowid, "spaces": space_list(c, uid, pid)})
+        role = space_role(c, sid, uid, pid)
+        if not role:
+            return err("That shared space doesn't exist, or you're not in it anymore.", 404)
+        if a == "accept":
+            c.execute("UPDATE space_members SET status='member', since=? WHERE space_id=? AND user_id=?", (now(), sid, uid))
+            c.commit()
+            return self.send_json({"spaces": space_list(c, uid, pid)})
+        if a == "leave":
+            c.execute("DELETE FROM space_members WHERE space_id=? AND user_id=?", (sid, uid))
+            space_drop_if_empty(c, sid)
+            c.commit()
+            return self.send_json({"spaces": space_list(c, uid, pid)})
+        if role != "member":
+            return err("Accept the invitation first.", 403)
+        if a == "invite":
+            who = str(d.get("user") or "").strip()
+            u = c.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (who,)).fetchone() if who else None
+            if not u or not can_view(c, u, page):
+                return err("No one named “%s” can open this app in PageVault. Check the username, and make sure "
+                           "an admin has given them this app." % who[:60])
+            if u["id"] == uid:
+                return err("That's you. Invite the other person by their PageVault username.")
+            c.execute("INSERT OR IGNORE INTO space_members(space_id, user_id, status, invited_by, since) VALUES(?,?, 'invited', ?, ?)",
+                      (sid, u["id"], uid, now()))
+            c.commit()
+            return self.send_json({"spaces": space_list(c, uid, pid)})
+        if a == "remove":
+            who = str(d.get("user") or "")
+            s = c.execute("SELECT owner_id FROM spaces WHERE id=?", (sid,)).fetchone()
+            u = c.execute("SELECT id FROM users WHERE username=? COLLATE NOCASE", (who,)).fetchone()
+            if not u:
+                return err("No one by that name is in this space.")
+            target = c.execute("SELECT status FROM space_members WHERE space_id=? AND user_id=?", (sid, u["id"])).fetchone()
+            if not target:
+                return err("No one by that name is in this space.")
+            if target["status"] == "member" and s["owner_id"] != uid:
+                return err("Only the person who set up this space can remove someone. They can leave on their own.", 403)
+            c.execute("DELETE FROM space_members WHERE space_id=? AND user_id=?", (sid, u["id"]))
+            c.commit()
+            return self.send_json({"spaces": space_list(c, uid, pid)})
+        if a == "rename":
+            name = str(d.get("name") or "").strip()[:SPACE_NAME_MAX]
+            if name:
+                c.execute("UPDATE spaces SET name=? WHERE id=?", (name, sid))
+                c.commit()
+            return self.send_json({"spaces": space_list(c, uid, pid)})
+        if a == "get":
+            try:
+                since = max(0, int(d.get("since") or 0))
+            except (TypeError, ValueError):
+                since = 0
+            seq = c.execute("SELECT seq FROM spaces WHERE id=?", (sid,)).fetchone()["seq"]
+            if since > seq:
+                since = 0   # the space was rebuilt; send everything
+            items = {r["k"]: r["v"] for r in c.execute("SELECT k, v FROM space_kv WHERE space_id=? AND ver>?", (sid, since))}
+            gone = [r["k"] for r in c.execute("SELECT k FROM space_gone WHERE space_id=? AND ver>?", (sid, since))] if since else []
+            return self.send_json({"items": items, "gone": gone, "ver": seq, "full": not since})
+        if a == "put":
+            sets, removes = d.get("set") or {}, d.get("remove") or []
+            if not isinstance(sets, dict) or not isinstance(removes, list):
+                return err("Invalid change")
+            c.execute("BEGIN IMMEDIATE")
+            seq = c.execute("SELECT seq FROM spaces WHERE id=?", (sid,)).fetchone()["seq"]
+            for k, v in sets.items():
+                k, v = str(k)[:512], v if isinstance(v, str) else json.dumps(v)
+                if MAX_VALUE and len(v) > MAX_VALUE:
+                    c.rollback()
+                    return err("A saved value is too large.", 413)
+                seq += 1
+                c.execute("INSERT INTO space_kv(space_id,k,v,updated,ver,by_user) VALUES(?,?,?,?,?,?) "
+                          "ON CONFLICT(space_id,k) DO UPDATE SET v=excluded.v, updated=excluded.updated, ver=excluded.ver, "
+                          "by_user=excluded.by_user", (sid, k, v, now(), seq, uid))
+                c.execute("DELETE FROM space_gone WHERE space_id=? AND k=?", (sid, k))
+            for k in removes:
+                k = str(k)[:512]
+                if c.execute("DELETE FROM space_kv WHERE space_id=? AND k=?", (sid, k)).rowcount:
+                    seq += 1
+                    c.execute("INSERT INTO space_gone(space_id,k,ver) VALUES(?,?,?) ON CONFLICT(space_id,k) DO UPDATE SET ver=excluded.ver",
+                              (sid, k, seq))
+            c.execute("UPDATE spaces SET seq=? WHERE id=?", (seq, sid))
+            c.commit()
+            return self.send_json({"ok": True, "ver": seq})
+        return err("Unknown request")
+
+    def route_bank(self, method, tok):
+        got = self.app_message(method, tok)
+        if not got:
+            return
+        viewer, page, d = got
+        c, uid, a = self.conn, viewer["id"], d.get("a")
+        row = c.execute("SELECT * FROM bank_links WHERE user_id=?", (uid,)).fetchone()
+        status = lambda r: {"connected": bool(r), "since": r["created"] if r else None, "last": (r["last"] or None) if r else None,
+                            "left": BANK_PER_DAY - len([x for x in json.loads(r["calls"] or "[]") if x > now() - 86400]) if r else BANK_PER_DAY}
+        if a == "status":
+            return self.send_json(status(row))
+        if a == "connect":
+            access = bank_claim(str(d.get("token") or ""))
+            c.execute("INSERT INTO bank_links(user_id, enc, created, last, calls) VALUES(?,?,?,0,'[]') "
+                      "ON CONFLICT(user_id) DO UPDATE SET enc=excluded.enc, created=excluded.created",
+                      (uid, seal(access), now()))
+            c.commit()
+            return self.send_json(status(c.execute("SELECT * FROM bank_links WHERE user_id=?", (uid,)).fetchone()))
+        if a == "disconnect":
+            c.execute("DELETE FROM bank_links WHERE user_id=?", (uid,))
+            c.commit()
+            return self.send_json(status(None))
+        if a == "fetch":
+            if not row:
+                return self.send_json({"error": "Bank sync isn't connected yet."}, 409)
+            calls = [x for x in json.loads(row["calls"] or "[]") if x > now() - 86400]
+            if len(calls) >= BANK_PER_DAY:
+                return self.send_json({"error": "SimpleFIN allows about %d updates a day, and you've used them. Try again tomorrow." % BANK_PER_DAY}, 429)
+            try:
+                start = int(d.get("start") or (now() - 30 * 86400))
+                end = int(d["end"]) if d.get("end") else None
+            except (TypeError, ValueError):
+                return self.send_json({"error": "Invalid dates"}, 400)
+            start = max(start, now() - 366 * 86400)
+            try:
+                access = unseal(row["enc"])
+            except Exception:
+                return self.send_json({"error": "PageVault can't read the saved bank key (secret.key changed). Connect again."}, 409)
+            calls.append(now())
+            c.execute("UPDATE bank_links SET calls=? WHERE user_id=?", (json.dumps(calls), uid))
+            c.commit()
+            out = bank_accounts(access, start, end, bool(d.get("pending")))
+            c.execute("UPDATE bank_links SET last=? WHERE user_id=?", (now(), uid))
+            c.commit()
+            out["status"] = status(c.execute("SELECT * FROM bank_links WHERE user_id=?", (uid,)).fetchone())
+            return self.send_json(out)
+        return self.send_json({"error": "Unknown request"}, 400)
 
     def route_store(self, method, tok, key):
         self.extra_headers.update({
