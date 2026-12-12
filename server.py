@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-09"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-12"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 
 # --------------------------------------------------------------------------- config
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -888,6 +888,12 @@ RELAY_RULES = {
     # Supplement Facts (vitamins, probiotics...) from the NIH Dietary Supplement Label Database
     "api.ods.od.nih.gov": re.compile(
         r"/dsld/v9/(search-filter|label/\d{1,9})/?"),
+    # Book lookups for A Better Book Tracker: Open Library search, work details and ISBNs,
+    # and Google Books search for books Open Library doesn't have yet
+    "openlibrary.org": re.compile(
+        r"/(search\.json|works/OL\d{1,12}W\.json|isbn/[0-9Xx]{10,13}\.json)"),
+    "www.googleapis.com": re.compile(
+        r"/books/v1/volumes(/[A-Za-z0-9_\-]{1,40})?/?"),
 }
 RELAY_AUTH_HOSTS = {"www.steamgriddb.com"}   # the only service that may receive a key in a header
 RELAY_MAX_BYTES = 8 << 20

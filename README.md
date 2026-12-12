@@ -211,6 +211,8 @@ const {accounts} = await PageStore.bank.fetch({start: unixSeconds}); // accounts
 | Open Food Facts (`world.openfoodfacts.org`) | Barcode lookups and food search |
 | USDA FoodData Central (`api.nal.usda.gov`) | Food search and food details (the app passes its own key in the address) |
 | NIH Dietary Supplement Label Database (`api.ods.od.nih.gov`) | Supplement barcodes, search and Supplement Facts labels |
+| Open Library (`openlibrary.org`) | Book search, book details and ISBN lookups |
+| Google Books (`www.googleapis.com`) | Book search and book details (only the Books API) |
 
 Only signed-in people can use it, only with GET, and it's limited to `RELAY_PER_MIN` requests a minute per person. Nothing is stored, and the address (which may contain an API key) isn't written to the log.
 
@@ -272,6 +274,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-12** | **Book lookups through the relay.** Apps can now look up books on Open Library (search, book details, ISBNs) and Google Books through `PageStore.relay`, so A Better Book Tracker's **Find books** works in PageVault, including in browsers that block an app's own requests. |
 | **2026-12-09** | **Shared spaces and bank sync for apps.** Apps can keep data that a few people use together: one person invites another by username from inside the app, and changes show up for both. A Better Ledger uses this to share accounts and a household budget with a partner. Apps can also bring in bank and credit card transactions through SimpleFIN Bridge (read-only); the bank key stays on the server, encrypted. |
 | **2026-11-30 mk5** | **Logo intro.** Opening PageVault plays a short, warm animation of the logo (the tiles pop in, the vault dial turns into place), then fades into the home screen. It plays once per visit, not on every reload, and is reduced to a simple fade if your device is set to reduce motion. |
 | **2026-11-30 mk4** | **New logo**: app tiles with a vault dial, in the dashboard's blue-to-violet colors. Adding PageVault to a phone's home screen now shows the logo as a proper app icon. |
