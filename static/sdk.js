@@ -30,6 +30,8 @@
  *       .create(name) / .invite(id, username) / .accept(id) / .leave(id) / .remove(id, username) / .rename(id, name)
  *       .get(id, since) -> {items:{key: value}, gone:[keys], ver, full}  (everything changed after version "since")
  *       .put(id, {key: value}, [keys to remove]) -> {ver}               (last save wins for each key)
+ *   PageStore.links            -> small values your own apps share with each other (one app puts, another gets):
+ *       .get(name) -> {value, updated, from}   .put(name, text) -> {ok, updated}   .remove(name)
  *   PageStore.bank             -> read-only bank sync through SimpleFIN; the bank key stays on the server
  *       .status() / .connect(setupToken) / .disconnect() -> {connected, since, last, left}
  *       .fetch({start, end, pending}) -> {accounts:[{id, name, org, balance, transactions:[...]}], errors}
@@ -309,6 +311,11 @@
         rename: function (id, name) { return rpc(cfg.space, { a: "rename", id: id, name: name }); },
         get: function (id, since) { return rpc(cfg.space, { a: "get", id: id, since: since || 0 }); },
         put: function (id, set, remove) { return rpc(cfg.space, { a: "put", id: id, set: set || {}, remove: remove || [] }); }
+      } : null,
+      links: cfg.link ? {
+        get: function (name) { return rpc(cfg.link, { a: "get", name: name }); },
+        put: function (name, value) { return rpc(cfg.link, { a: "put", name: name, value: value }); },
+        remove: function (name) { return rpc(cfg.link, { a: "remove", name: name }); }
       } : null,
       bank: cfg.bank ? {
         status: function () { return rpc(cfg.bank, { a: "status" }); },

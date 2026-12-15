@@ -35,7 +35,8 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-12"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-14"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+LINK_MAX = 1 << 20   # biggest value one app can share with the person's other apps (PageStore.links)
 
 # --------------------------------------------------------------------------- config
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -151,6 +152,11 @@ CREATE TABLE IF NOT EXISTS space_kv(
 CREATE TABLE IF NOT EXISTS space_gone(
   space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
   k TEXT NOT NULL, ver INTEGER NOT NULL, PRIMARY KEY(space_id, k));
+CREATE TABLE IF NOT EXISTS user_links(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, v TEXT NOT NULL, updated INTEGER NOT NULL,
+  from_page INTEGER REFERENCES pages(id) ON DELETE SET NULL,
+  PRIMARY KEY(user_id, name));
 CREATE TABLE IF NOT EXISTS bank_links(
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   enc TEXT NOT NULL, created INTEGER NOT NULL, last INTEGER NOT NULL DEFAULT 0, calls TEXT NOT NULL DEFAULT '[]');
@@ -1395,6 +1401,9 @@ class Handler(BaseHTTPRequestHandler):
         if rel == "__bank__":
             self.form_mode()
             return self.route_bank(method, tok)
+        if rel == "__link__":
+            self.form_mode()
+            return self.route_link(method, tok)
         if rel == "__source__" and method in ("GET", "HEAD"):
             # the app's own file, exactly as stored (without PageVault's additions), for "Download this app"
             if not tok:
@@ -1486,6 +1495,7 @@ class Handler(BaseHTTPRequestHandler):
                    "relay": "/v/%s/__relay__" % token if token else None,
                    "space": "/v/%s/__space__" % token if token else None,
                    "bank": "/v/%s/__bank__" % token if token else None,
+                   "link": "/v/%s/__link__" % token if token else None,
                    "source": "/v/%s/__source__" % token if token and page["files"] == 1 else None,
                    "user": viewer["username"] if viewer else None,
                    "page": page["slug"],
@@ -1674,6 +1684,42 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(d, dict):
             raise HTTPError(400, "Invalid message")
         return viewer, page, d
+
+    def route_link(self, method, tok):
+        """Links: small named values one person's apps share with each other (for example A Better Language
+        Tracker publishing a study plan that A Better Life Tracker reads). Only that person's own apps can
+        read or change them; other people never see them."""
+        got = self.app_message(method, tok, LINK_MAX + 4096)
+        if not got:
+            return
+        viewer, page, d = got
+        c, uid, a = self.conn, viewer["id"], d.get("a")
+        name = str(d.get("name") or "")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+            return self.send_json({"error": "A link name is 1–64 lowercase letters, digits, dots, dashes or underscores."}, 400)
+        if a == "get":
+            r = c.execute("SELECT l.v, l.updated, p.title FROM user_links l LEFT JOIN pages p ON p.id=l.from_page "
+                          "WHERE l.user_id=? AND l.name=?", (uid, name)).fetchone()
+            if not r:
+                return self.send_json({"value": None})
+            return self.send_json({"value": r["v"], "updated": r["updated"], "from": r["title"]})
+        if a == "put":
+            v = d.get("value")
+            if not isinstance(v, str):
+                return self.send_json({"error": "A link's value must be text (use JSON.stringify for objects)."}, 400)
+            if len(v.encode("utf-8")) > LINK_MAX:
+                return self.send_json({"error": "That's too big to share between apps (the limit is 1 MB)."}, 413)
+            t = now()
+            c.execute("INSERT INTO user_links(user_id, name, v, updated, from_page) VALUES(?,?,?,?,?) "
+                      "ON CONFLICT(user_id, name) DO UPDATE SET v=excluded.v, updated=excluded.updated, from_page=excluded.from_page",
+                      (uid, name, v, t, page["id"]))
+            c.commit()
+            return self.send_json({"ok": True, "updated": t})
+        if a == "remove":
+            c.execute("DELETE FROM user_links WHERE user_id=? AND name=?", (uid, name))
+            c.commit()
+            return self.send_json({"ok": True})
+        return self.send_json({"error": "Unknown action"}, 400)
 
     def route_space(self, method, tok):
         got = self.app_message(method, tok, max(MAX_VALUE * 4, 32 << 20) if MAX_VALUE else 64 << 20)

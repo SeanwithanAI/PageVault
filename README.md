@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--12--09-2563eb)
+![Version](https://img.shields.io/badge/version-2026--12--14-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -192,10 +192,16 @@ await PageStore.shared.invite(id, "alex");          // they accept with PageStor
 await PageStore.shared.put(id, {"t:42": json}, ["t:41"]);    // save and remove keys (last save wins per key)
 const {items, gone, ver} = await PageStore.shared.get(id, lastVer); // everything changed after lastVer
 
+// links: small values your own apps share with each other (one app puts, another gets)
+await PageStore.links.put("study-plan", JSON.stringify(plan));   // up to 1 MB of text
+const {value, updated, from} = await PageStore.links.get("study-plan");  // value is null if nothing was shared
+
 // bank sync through SimpleFIN (read-only); the bank key stays on the server
 await PageStore.bank.connect(setupToken);          // a setup token from the SimpleFIN Bridge
 const {accounts} = await PageStore.bank.fetch({start: unixSeconds}); // accounts with balances and transactions
 ```
+
+**Links (`PageStore.links`).** A link is a named piece of text (up to 1 MB) that belongs to one person and that all of their apps can read and change, so one app can hand something to another. Names are lowercase letters, digits, dots, dashes and underscores. Other people never see them. `get` also says when it was last saved and which app saved it.
 
 **Shared spaces (`PageStore.shared`).** Each space belongs to one app. A member invites someone by their PageVault username (they must be able to open the app), and that person accepts from inside the app. Members can read and change everything in the space; anyone can leave, and the person who set it up can remove others. A space with no members left is deleted. Every change gets the space's next version number, so an app can ask for just what changed.
 
@@ -274,6 +280,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-14** | **Apps can share with each other.** A new `PageStore.links` lets one of your apps share a small value that your other apps can read, for example A Better Language Tracker sharing your study plan so A Better Life Tracker's week follows your study mode. Links belong to one person: only that person's own apps can read or change them. |
 | **2026-12-12** | **Book lookups through the relay.** Apps can now look up books on Open Library (search, book details, ISBNs) and Google Books through `PageStore.relay`, so A Better Book Tracker's **Find books** works in PageVault, including in browsers that block an app's own requests. |
 | **2026-12-09** | **Shared spaces and bank sync for apps.** Apps can keep data that a few people use together: one person invites another by username from inside the app, and changes show up for both. A Better Ledger uses this to share accounts and a household budget with a partner. Apps can also bring in bank and credit card transactions through SimpleFIN Bridge (read-only); the bank key stays on the server, encrypted. |
 | **2026-11-30 mk5** | **Logo intro.** Opening PageVault plays a short, warm animation of the logo (the tiles pop in, the vault dial turns into place), then fades into the home screen. It plays once per visit, not on every reload, and is reduced to a simple fade if your device is set to reduce motion. |
