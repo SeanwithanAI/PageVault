@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--12--14-2563eb)
+![Version](https://img.shields.io/badge/version-2026--12--15-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -232,7 +232,7 @@ Set in the `environment:` section of `truenas-app.yaml`:
 | `MAX_VALUE_MB` | 0 (no limit) | Largest single saved value (each app's main save) |
 | `MAX_FILE_MB` | 0 (no limit) | Largest attachment (pictures, receipts…) |
 | `MAX_UPLOAD_MB` | 0 (no limit) | Largest app upload or data import |
-| `MAX_IMAGE_MB` | 5 | Largest app logo |
+| `MAX_IMAGE_MB` | 25 | Largest app image file (photos are shrunk to 512 px in the browser first) |
 | `SESSION_DAYS` | 30 | How long a sign-in lasts |
 | `VIEW_TOKEN_HOURS` | 24 | How long an open app keeps saving before it needs a reload |
 | `COOKIE_SECURE` | 0 | Set to `1` when served over HTTPS |
@@ -280,6 +280,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-15** | **Fixes.** Checking for and installing app updates is much faster: all repos are checked at the same time, and installing an app only downloads that app instead of listing every repo twice. Signing out, signing in and saving no longer hang while an update check runs (the check used to hold the database until GitHub answered). Sign out responds right away, and Back afterwards no longer shows the previous person's home screen. App images: phone photos are shrunk to 512 px before uploading, so they no longer fail as too large; the image is saved first, so a failed image doesn't leave a half-saved edit. Edit dialogs show **Saving…** and can't be saved twice, and Save works on older iPhones. **People → Apps** now lists every app, including ones open to everyone and admin-only ones, with how to change them. |
 | **2026-12-14** | **Apps can share with each other.** A new `PageStore.links` lets one of your apps share a small value that your other apps can read, for example A Better Language Tracker sharing your study plan so A Better Life Tracker's week follows your study mode. Links belong to one person: only that person's own apps can read or change them. |
 | **2026-12-12** | **Book lookups through the relay.** Apps can now look up books on Open Library (search, book details, ISBNs) and Google Books through `PageStore.relay`, so A Better Book Tracker's **Find books** works in PageVault, including in browsers that block an app's own requests. |
 | **2026-12-09** | **Shared spaces and bank sync for apps.** Apps can keep data that a few people use together: one person invites another by username from inside the app, and changes show up for both. A Better Ledger uses this to share accounts and a household budget with a partner. Apps can also bring in bank and credit card transactions through SimpleFIN Bridge (read-only); the bank key stays on the server, encrypted. |

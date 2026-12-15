@@ -377,3 +377,4 @@ dialog::backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px
   .sp-base, .sp-t, .sp-dial, .sp-shine, .sp-name, .sp-tag, .sp-glow { animation: none; }
   .sp-shine { display: none; } .sp-glow { opacity: .7; }
 }
+.checks label.fixed { opacity: .6; cursor: default; }

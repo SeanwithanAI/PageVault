@@ -27,6 +27,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import traceback
 import urllib.error
@@ -35,7 +36,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-14"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-15"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 LINK_MAX = 1 << 20   # biggest value one app can share with the person's other apps (PageStore.links)
 
 # --------------------------------------------------------------------------- config
@@ -74,7 +75,7 @@ TMP_DIR = os.path.join(PAGES_DIR, ".tmp")  # same filesystem as PAGES_DIR so swa
 ICON_DIR = os.path.join(PAGES_DIR, ".icons")  # custom app images
 FILES_DIR = os.path.join(DATA_DIR, "files")   # files apps save for each person (e.g. receipts)
 MAX_FILE = env_mb("MAX_FILE_MB", "0")
-MAX_ICON = env_mb("MAX_IMAGE_MB", "5")
+MAX_ICON = env_mb("MAX_IMAGE_MB", "25")   # the page shrinks photos to 512 px first; this only catches odd files
 ICON_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif",
               "webp": "image/webp", "svg": "image/svg+xml"}
 DB_PATH = os.path.join(DATA_DIR, "pagevault.db")
@@ -570,20 +571,42 @@ def gh_request(cfg, path, raw=False):
         raise UpdateError("Can't reach GitHub (%s)." % getattr(e, "reason", e))
 
 
+REPO_CACHE = {"key": None, "at": 0, "groups": None}   # the last repo listing, so an install right after a check doesn't list every repo again
+
+
 def repo_versions(cfg):
-    """Group every .html/.zip in the repo(s) by app name, newest version first."""
+    """Group every .html/.zip in the repo(s) by app name, newest version first.
+    All repos are listed at the same time, so a check takes about as long as the slowest repo."""
     folder = cfg["folder"].strip("/")
-    groups = {}
-    for repo in cfg["repos"]:
+    branch = urllib.parse.quote(cfg["branch"], safe="")
+
+    def tree_of(repo):
         try:
-            tree = json.loads(gh_request(cfg, "/repos/%s/git/trees/%s?recursive=1" % (
-                repo, urllib.parse.quote(cfg["branch"], safe=""))))
+            return json.loads(gh_request(cfg, "/repos/%s/git/trees/%s?recursive=1" % (repo, branch)))
         except UpdateError as e:
             raise UpdateError("%s: %s" % (repo, e))
+
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(cfg["repos"])))) as pool:
+        trees = list(pool.map(tree_of, cfg["repos"]))   # re-raises the first repo's error, in repo order
+    groups = {}
+    for repo, tree in zip(cfg["repos"], trees):
         collect_versions(repo, tree, folder, groups)
     for g in groups.values():
         g["versions"].sort(key=lambda v: (v["vkey"], v["path"]), reverse=True)
-    return sorted(groups.values(), key=lambda g: g["name"].lower())
+    out = sorted(groups.values(), key=lambda g: g["name"].lower())
+    REPO_CACHE.update(key=cache_key(cfg), at=time.time(), groups=out)
+    return out
+
+
+def cache_key(cfg):
+    return (tuple(cfg["repos"]), cfg["branch"], cfg["folder"], hashlib.sha256(cfg["token"].encode()).hexdigest())
+
+
+def cached_repo_versions(cfg, max_age=900):
+    """The listing from the last check if it's recent and for the same repos, otherwise list them again."""
+    if REPO_CACHE["groups"] is not None and REPO_CACHE["key"] == cache_key(cfg) and time.time() - REPO_CACHE["at"] < max_age:
+        return REPO_CACHE["groups"]
+    return repo_versions(cfg)
 
 
 def collect_versions(repo, tree, folder, groups):
@@ -633,11 +656,17 @@ def build_report(conn, groups):
     return report
 
 
-def install_from_repo(conn, cfg, group_key, sha, page_id=None, owner_id=None, how="manual"):
-    """Download one version from GitHub and install it (as an update, or as a new hidden app)."""
-    groups = {g["key"]: g for g in repo_versions(cfg)}
-    g = groups.get(group_key)
-    ver = next((v for v in (g["versions"] if g else []) if v["sha"] == sha), None)
+def find_version(groups, group_key, sha):
+    g = next((x for x in groups if x["key"] == group_key), None)
+    return g, next((v for v in (g["versions"] if g else []) if v["sha"] == sha), None)
+
+
+def install_from_repo(conn, cfg, group_key, sha, page_id=None, owner_id=None, how="manual", groups=None):
+    """Download one version from GitHub and install it (as an update, or as a new hidden app).
+    Uses the listing from the last check when it has this version, so only the app itself is downloaded."""
+    g, ver = find_version(groups or cached_repo_versions(cfg), group_key, sha)
+    if not ver and groups is None:
+        g, ver = find_version(repo_versions(cfg), group_key, sha)   # the listing was stale: look again once
     if not ver:
         raise UpdateError("That version is no longer in the repo. Check again.")
     data = gh_request(cfg, "/repos/%s/git/blobs/%s" % (ver["repo"], sha), raw=True)
@@ -671,7 +700,10 @@ def run_update_check(conn, auto_install):
     if not cfg["repos"] or not cfg["token"]:
         raise UpdateError("Add your repo and token first.")
     with UPDATE_LOCK:
+        # Save the time and finish the write straight away: a write left open while waiting on GitHub
+        # would hold the whole database, so signing in or out, or saving, would hang until the check ends.
         set_setting(conn, "gh_last_check", str(now()))
+        conn.commit()
         TOKEN_SEEN.clear()
         try:
             groups = repo_versions(cfg)
@@ -680,7 +712,7 @@ def run_update_check(conn, auto_install):
                 for item in build_report(conn, groups):
                     if item["status"] == "update":
                         install_from_repo(conn, cfg, item["key"], item["latest"]["sha"],
-                                          page_id=item["app"]["id"], how="auto")
+                                          page_id=item["app"]["id"], how="auto", groups=groups)
                         installed.append(item["name"])
             report = build_report(conn, groups)
             set_setting(conn, "gh_last_error", "")
@@ -2291,7 +2323,10 @@ class Handler(BaseHTTPRequestHandler):
                     pid = install_from_repo(c, cfg, str(d.get("key", "")), str(d.get("sha", "")),
                                             page_id=int(d["app_id"]) if d.get("app_id") else None,
                                             owner_id=me["id"])
-                report, _ = run_update_check(c, auto_install=False)
+                report = build_report(c, cached_repo_versions(cfg))
+                set_setting(c, "gh_report", json.dumps(report))
+                save_token_state(c)
+                c.commit()
             except UpdateError as e:
                 raise HTTPError(400, str(e))
             return self.send_json({"ok": True, "app_id": pid, "report": report})

@@ -51,9 +51,37 @@
     img.src = url; img.classList.remove("hidden");
     if (hint) hint.classList.add("hidden");
   }
+  // Phone photos are several MB; app images show at most ~100 px, so shrink them to 512 px before uploading.
+  // GIFs (may be animated) and SVGs are sent as they are; anything the browser can't read is sent as it is too.
+  function shrinkImage(file) {
+    var MAX = 512;
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return Promise.resolve(file);
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX / Math.max(w, h));
+        if (k === 1 && file.size < 1048576) return resolve(file);
+        var cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+        var cx = cv.getContext("2d");
+        cx.imageSmoothingQuality = "high";
+        cx.drawImage(img, 0, 0, cv.width, cv.height);
+        var keepAlpha = !/jpe?g/i.test(file.type);
+        cv.toBlob(function (b) {
+          if (b && b.type === "image/webp") return resolve(b);
+          cv.toBlob(function (b2) { resolve(b2 || file); }, keepAlpha ? "image/png" : "image/jpeg", 0.9);
+        }, "image/webp", 0.9);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
   function uploadIcon(appId, file) {
-    return api("/api/admin/apps/" + appId + "/icon", {
-      method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file
+    return shrinkImage(file).then(function (blob) {
+      return api("/api/admin/apps/" + appId + "/icon", {
+        method: "POST", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob
+      });
     });
   }
   function hue(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
@@ -108,12 +136,27 @@
     dlgOk = onOk;
     dlg.showModal();
   }
+  var dlgBtn = null, dlgBusy = false;   // older iPhones don't say which button submitted the form, so remember the tap
+  dlgForm.addEventListener("click", function (e) { var b = e.target.closest("button[value]"); if (b) dlgBtn = b; });
   dlgForm.addEventListener("submit", function (e) {
-    var ok = e.submitter && e.submitter.value === "ok";
+    var b = e.submitter || dlgBtn;
+    dlgBtn = null;
+    var ok = b ? b.value === "ok" : true;   // Enter in a field with no button info = Save
+    if (dlgBusy) { e.preventDefault(); return; }
     if (!ok || !dlgOk) return;
     e.preventDefault();
-    Promise.resolve(dlgOk(dlgForm)).then(function (close) { if (close !== false) dlg.close(); }).catch(fail);
+    var okBtn = dlgForm.querySelector('button[value="ok"]'), label = okBtn ? okBtn.textContent : "";
+    dlgBusy = true;
+    dlgForm.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+    if (okBtn) okBtn.textContent = "Saving…";
+    var done = function () {
+      dlgBusy = false;
+      dlgForm.querySelectorAll("button").forEach(function (x) { x.disabled = false; });
+      if (okBtn) okBtn.textContent = label;
+    };
+    Promise.resolve(dlgOk(dlgForm)).then(function (close) { done(); if (close !== false) dlg.close(); }, function (err) { done(); fail(err); });
   });
+  dlg.addEventListener("cancel", function (e) { if (dlgBusy) e.preventDefault(); });   // Esc / back can't close it mid-save
 
   // ---------- tabs
   var PAGES = {
@@ -137,8 +180,16 @@
   }
   document.querySelectorAll("#tabs button").forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
   $("logout").onclick = function () {
-    api("/api/logout", { method: "POST" }).then(function () { location.href = "/login"; }).catch(fail);
+    var b = $("logout");
+    if (b.disabled) return;
+    b.disabled = true;
+    toast("Signing out…");
+    api("/api/logout", { method: "POST" })
+      .then(function () { location.replace("/login"); })
+      .catch(function (e) { b.disabled = false; fail(e); });
   };
+  // Back after signing out (or switching people) can show a saved copy of this page: check who's signed in again
+  window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
 
   // ================= MY APPS (everyone)
   // sort, arrange, favorite and hide are saved per person on the server (prefs), so they follow you to every device
@@ -593,12 +644,14 @@
         '<div><label>Who can use it</label><select name="visibility">' + visOptions(a.visibility) + "</select></div>" +
         '<div class="peopleBox"><label>People</label><div class="checks">' + checklist(members(), a.access, "username") + "</div></div>",
         "Save", function (f) {
-          return api("/api/admin/apps/" + a.id, { method: "PATCH", json: {
-            title: f.title.value, description: f.description.value, slug: f.slug.value,
-            visibility: f.visibility.value, access: checked(f.querySelector(".checks"))
-          } }).then(function () {
-            if (newImg) return uploadIcon(a.id, newImg);
-            if (dropImg) return api("/api/admin/apps/" + a.id + "/icon", { method: "DELETE" });
+          var vals = { title: f.title.value, description: f.description.value, slug: f.slug.value,
+                       visibility: f.visibility.value, access: checked(f.querySelector(".checks")) };
+          // the image goes first: if it fails, nothing else has changed yet and the dialog stays open to try again
+          var img = newImg ? uploadIcon(a.id, newImg)
+            : dropImg ? api("/api/admin/apps/" + a.id + "/icon", { method: "DELETE" }) : Promise.resolve();
+          return img.then(function () {
+            newImg = null; dropImg = false;
+            return api("/api/admin/apps/" + a.id, { method: "PATCH", json: vals });
           }).then(function () { toast("Saved"); loadManage(); });
         });
       var fileEl = dlgForm.querySelector("[data-file]"), prevImg = dlgForm.querySelector(".imgpick img"),
@@ -673,9 +726,18 @@
     if (act === "apps") {
       var assignable = allApps.filter(function (a) { return a.visibility === "selected"; });
       var open = allApps.filter(function (a) { return a.visibility === "users" || a.visibility === "public"; });
+      var adminOnly = allApps.filter(function (a) { return a.visibility === "private"; });
+      var fixed = function (list, on, why) {
+        return list.map(function (a) {
+          return '<label class="fixed" title="' + esc(why) + '"><input type="checkbox" disabled' + (on ? " checked" : "") + "> " + esc(a.title) + "</label>";
+        }).join("");
+      };
       openDialog("Apps for " + u.username,
-        '<div class="checks">' + checklist(assignable, u.apps, "title") + "</div>" +
-        (open.length ? '<p class="muted">Everyone also gets: ' + open.map(function (a) { return esc(a.title); }).join(", ") + "</p>" : ""),
+        '<p class="muted" style="margin-top:0">Tick the apps ' + esc(u.username) + " can open.</p>" +
+        '<div class="checks">' + (assignable.length ? checklist(assignable, u.apps, "title") : '<span class="none">No apps are set to “Selected people” yet.</span>') + "</div>" +
+        (open.length ? '<label style="margin-top:12px">Open to everyone signed in</label><div class="checks">' + fixed(open, true, "Open to everyone") + "</div>" : "") +
+        (adminOnly.length ? '<label style="margin-top:12px">Only admins</label><div class="checks">' + fixed(adminOnly, false, "Only admins") + "</div>" : "") +
+        ((open.length || adminOnly.length) ? '<p class="muted">To choose who gets one of the greyed-out apps, go to <b>Apps → Edit name, image &amp; access</b> and set <b>Who can use it</b> to <b>Selected people</b>.</p>' : ""),
         "Save", function (f) {
           return api("/api/admin/users/" + u.id, { method: "PATCH", json: { apps: checked(f.querySelector(".checks")) } })
             .then(function () { toast("Saved"); loadPeople(); });
