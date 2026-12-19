@@ -232,7 +232,7 @@
     $("appBar").classList.toggle("hidden", !appList.length);
     $("appSort").value = arranging ? "custom" : prefs.sort; $("appSort").disabled = arranging;
     $("appArrange").textContent = arranging ? "Done" : "Arrange";
-    $("appArrange").classList.toggle("primary", arranging);
+    $("appArrange").classList.toggle("done", arranging);
     $("tiles").classList.toggle("arranging", arranging);
     $("arrangeHint").classList.toggle("hidden", !arranging);
     $("hiddenToggle").classList.toggle("hidden", !hiddenCount || arranging);

@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--12--19-2563eb)
+![Version](https://img.shields.io/badge/version-2026--12--19--mk1-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -280,6 +280,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-19 mk1** | **Easier-to-see Done button.** While arranging apps, the **Done** button used dark text on a blue background, which blended in (especially in dark mode). It now uses the same text color as the other buttons, with a blue outline and tint so it still stands out. |
 | **2026-12-19** | **Bank sync waits for slow banks.** When a browser has to use PageVault's fallback way of sending requests (often on iPhone), it used to give up after 15 seconds, and SimpleFIN can take longer than that when it refreshes several banks, so bank sync showed **no answer from the server** even though the update went through. Bank updates now wait up to 2½ minutes (SimpleFIN itself gets 2 minutes), and an answer is kept for 10 minutes, so asking again after a dropped connection gets the same answer without using another of the day's updates. |
 | **2026-12-15** | **Fixes.** Checking for and installing app updates is much faster: all repos are checked at the same time, and installing an app only downloads that app instead of listing every repo twice. Signing out, signing in and saving no longer hang while an update check runs (the check used to hold the database until GitHub answered). Sign out responds right away, and Back afterwards no longer shows the previous person's home screen. App images: phone photos are shrunk to 512 px before uploading, so they no longer fail as too large; the image is saved first, so a failed image doesn't leave a half-saved edit. Edit dialogs show **Saving…** and can't be saved twice, and Save works on older iPhones. **People → Apps** now lists every app, including ones open to everyone and admin-only ones, with how to change them. |
 | **2026-12-14** | **Apps can share with each other.** A new `PageStore.links` lets one of your apps share a small value that your other apps can read, for example A Better Language Tracker sharing your study plan so A Better Life Tracker's week follows your study mode. Links belong to one person: only that person's own apps can read or change them. |

@@ -36,7 +36,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-19"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-19-mk1"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 LINK_MAX = 1 << 20   # biggest value one app can share with the person's other apps (PageStore.links)
 
 # --------------------------------------------------------------------------- config

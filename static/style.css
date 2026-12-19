@@ -378,3 +378,7 @@ dialog::backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px
   .sp-shine { display: none; } .sp-glow { opacity: .7; }
 }
 .checks label.fixed { opacity: .6; cursor: default; }
+
+/* Arrange → Done: same text color as the other buttons, with an accent outline and tint so it stands out */
+button.btn.done { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); font-weight: 650; }
+button.btn.done:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
