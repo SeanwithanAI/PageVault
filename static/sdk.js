@@ -65,7 +65,7 @@
     if (!d || typeof d.pvForm !== "string" || !formWaiters[d.pvForm]) return;
     formWaiters[d.pvForm](e, d);
   });
-  function formSend(url, fields, file, fileName) {
+  function formSend(url, fields, file, fileName, ms) {
     return new Promise(function (resolve, reject) {
       var id = "f" + (++formSeq) + "_" + Date.now().toString(36);
       var frame = document.createElement("iframe");
@@ -88,7 +88,7 @@
       var host = document.body || document.documentElement;
       host.appendChild(frame); host.appendChild(form);
       function cleanup() { delete formWaiters[id]; setTimeout(function () { frame.remove(); form.remove(); }, 0); }
-      var timeout = setTimeout(function () { cleanup(); reject(new Error("no answer from the server")); }, 15000);
+      var timeout = setTimeout(function () { cleanup(); reject(new Error("no answer from the server")); }, ms || 15000);
       formWaiters[id] = function (e, d) {
         if (e.source !== frame.contentWindow) return;      // only our own hidden frame may answer
         clearTimeout(timeout); cleanup();
@@ -100,12 +100,13 @@
     });
   }
   // Try fetch first; if the browser refuses it, switch to the form fallback for the rest of this visit.
-  function send(url, opts, fields, file, fileName) {
-    if (useForms) return formSend(url, fields, file, fileName);
+  // ms: how long the form fallback waits for an answer (15 s unless a request is known to be slow)
+  function send(url, opts, fields, file, fileName, ms) {
+    if (useForms) return formSend(url, fields, file, fileName, ms);
     return fetch(url, opts).catch(function (err) {
       try { console.warn("PageVault: fetch() was refused (" + (err && err.message) + "); using the form fallback."); } catch (x) {}
       useForms = true;
-      return formSend(url, fields, file, fileName);
+      return formSend(url, fields, file, fileName, ms);
     });
   }
   function post(body, keepalive) {
@@ -230,10 +231,10 @@
   }
 
   // a JSON message to one of the server's app services (relay, shared spaces, bank sync)
-  function rpc(url, msg) {
+  function rpc(url, msg, ms) {
     if (!url) return Promise.reject(new Error("Sign in to PageVault to use this."));
     var body = JSON.stringify(msg);
-    return send(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: body }, { pv_body: body })
+    return send(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: body }, { pv_body: body }, null, null, ms)
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) { var e = new Error((j && j.error) || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; }
@@ -319,9 +320,10 @@
       } : null,
       bank: cfg.bank ? {
         status: function () { return rpc(cfg.bank, { a: "status" }); },
-        connect: function (token) { return rpc(cfg.bank, { a: "connect", token: token }); },
+        connect: function (token) { return rpc(cfg.bank, { a: "connect", token: token }, 60000); },
         disconnect: function () { return rpc(cfg.bank, { a: "disconnect" }); },
-        fetch: function (o) { o = o || {}; return rpc(cfg.bank, { a: "fetch", start: o.start, end: o.end, pending: !!o.pending }); }
+        // SimpleFIN can take a minute or more when it refreshes several banks, so wait up to 2.5 minutes
+        fetch: function (o) { o = o || {}; return rpc(cfg.bank, { a: "fetch", start: o.start, end: o.end, pending: !!o.pending }, 150000); }
       } : null,
       user: cfg.user || null,
       page: cfg.page || null

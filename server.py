@@ -36,7 +36,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-15"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-19"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 LINK_MAX = 1 << 20   # biggest value one app can share with the person's other apps (PageStore.links)
 
 # --------------------------------------------------------------------------- config
@@ -161,6 +161,9 @@ CREATE TABLE IF NOT EXISTS user_links(
 CREATE TABLE IF NOT EXISTS bank_links(
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   enc TEXT NOT NULL, created INTEGER NOT NULL, last INTEGER NOT NULL DEFAULT 0, calls TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS bank_cache(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL, start INTEGER NOT NULL, pending INTEGER NOT NULL, body TEXT NOT NULL);
 """
 
 
@@ -1029,6 +1032,8 @@ def space_drop_if_empty(conn, sid):
 # server, encrypted with secret.key, so the key that reads their accounts never reaches a browser.
 # SimpleFIN allows about 24 requests a day, so PageVault stops at that many per person.
 BANK_PER_DAY = 24
+BANK_TIMEOUT = 120    # SimpleFIN can take a minute or more when it refreshes several banks
+BANK_REUSE = 600      # an answer is kept 10 minutes, so asking again after a dropped connection doesn't use another update
 BANK_MAX_BYTES = 16 << 20
 
 
@@ -1118,7 +1123,7 @@ def bank_accounts(access, start, end=None, pending=False):
     req = urllib.request.Request(plain + "/accounts?" + urllib.parse.urlencode(q),
                                  headers={"Authorization": auth, "Accept": "application/json", "User-Agent": "PageVault/%s" % VERSION})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=BANK_TIMEOUT) as r:
             raw = r.read(BANK_MAX_BYTES + 1)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -1877,10 +1882,12 @@ class Handler(BaseHTTPRequestHandler):
             c.execute("INSERT INTO bank_links(user_id, enc, created, last, calls) VALUES(?,?,?,0,'[]') "
                       "ON CONFLICT(user_id) DO UPDATE SET enc=excluded.enc, created=excluded.created",
                       (uid, seal(access), now()))
+            c.execute("DELETE FROM bank_cache WHERE user_id=?", (uid,))
             c.commit()
             return self.send_json(status(c.execute("SELECT * FROM bank_links WHERE user_id=?", (uid,)).fetchone()))
         if a == "disconnect":
             c.execute("DELETE FROM bank_links WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM bank_cache WHERE user_id=?", (uid,))
             c.commit()
             return self.send_json(status(None))
         if a == "fetch":
@@ -1895,6 +1902,13 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self.send_json({"error": "Invalid dates"}, 400)
             start = max(start, now() - 366 * 86400)
+            pend = 1 if d.get("pending") else 0
+            # the same request answered in the last 10 minutes (the app's connection dropped while SimpleFIN was slow):
+            # hand that answer back instead of asking SimpleFIN again
+            hit = c.execute("SELECT * FROM bank_cache WHERE user_id=?", (uid,)).fetchone()
+            if hit and not end and hit["at"] > now() - BANK_REUSE and hit["start"] <= start and hit["pending"] >= pend:
+                out = json.loads(hit["body"]); out["status"] = status(row); out["reused"] = True
+                return self.send_json(out)
             try:
                 access = unseal(row["enc"])
             except Exception:
@@ -1902,7 +1916,10 @@ class Handler(BaseHTTPRequestHandler):
             calls.append(now())
             c.execute("UPDATE bank_links SET calls=? WHERE user_id=?", (json.dumps(calls), uid))
             c.commit()
-            out = bank_accounts(access, start, end, bool(d.get("pending")))
+            out = bank_accounts(access, start, end, bool(pend))
+            if not end:
+                c.execute("INSERT INTO bank_cache(user_id, at, start, pending, body) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+                          "at=excluded.at, start=excluded.start, pending=excluded.pending, body=excluded.body", (uid, now(), start, pend, json.dumps(out)))
             c.execute("UPDATE bank_links SET last=? WHERE user_id=?", (now(), uid))
             c.commit()
             out["status"] = status(c.execute("SELECT * FROM bank_links WHERE user_id=?", (uid,)).fetchone())
