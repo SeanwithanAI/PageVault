@@ -888,6 +888,12 @@
   }
 
   // ================= ACCOUNT
+  $("exportAll").onclick = function () {
+    var b = this;
+    b.disabled = true; b.textContent = "Preparing…";
+    location.href = "/api/export";
+    setTimeout(function () { b.disabled = false; b.textContent = "Download everything"; }, 8000);
+  };
   $("pwForm").onsubmit = function (e) {
     e.preventDefault();
     api("/api/account/password", { method: "POST", json: { current: $("pwCur").value, new: $("pwNew").value } })

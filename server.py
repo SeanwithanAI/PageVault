@@ -36,7 +36,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2026-12-19-mk1"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
+VERSION = "2026-12-19-mk2"   # bump with every update: the date; a second release that day is "mk1", then mk2, mk3...
 LINK_MAX = 1 << 20   # biggest value one app can share with the person's other apps (PageStore.links)
 
 # --------------------------------------------------------------------------- config
@@ -380,6 +380,32 @@ def can_view(conn, user, page):
         return conn.execute("SELECT 1 FROM page_access WHERE page_id=? AND user_id=?",
                             (page["id"], user["id"])).fetchone() is not None
     return False
+
+
+def safe_name(text):
+    """A file or folder name that works everywhere: letters (any language), digits, spaces and . _ -"""
+    t = re.sub(r"[^\w .-]+", " ", str(text or ""), flags=re.UNICODE)
+    return re.sub(r"\s+", " ", t).strip(" .")[:80]
+
+
+EXPORT_README = """PageVault backup for {user}, made {day}
+
+Each folder is one app:
+  <app name>.html    the app itself. Double-click it to open it in a browser, no PageVault needed.
+                     (Apps made of several files are in an "app" folder instead; open the .html file inside.)
+  data.json          everything you saved in that app on PageVault.
+  files/             attachments you saved in the app (receipts, photos...). files.json lists them.
+  shared spaces.json data you share with other people in that app (for example a household budget).
+
+Putting data back into PageVault:
+  open PageVault, tap the app's ... menu, choose "Import my data from a backup" and pick that app's data.json.
+
+Using the data in the plain HTML app on its own:
+  use the app's own backup or import feature if it has one. data.json holds the same values the app keeps
+  in the browser, one entry per saved item.
+
+backup.json lists every app with its version, and home screen settings.json has your app order and pins.
+"""
 
 
 def page_dir(pid):
@@ -2086,6 +2112,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise HTTPError(404, "App not found")
             return self.api_page_data(method, user, page)
 
+        if path == "/api/export" and method in ("GET", "HEAD"):
+            return self.api_export_all(user)
+
         if path == "/api/prefs" and method in ("POST", "PUT"):
             p = clean_prefs(self.read_json(limit=32768))
             self.conn.execute("INSERT INTO user_prefs(user_id, v) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET v=excluded.v",
@@ -2277,6 +2306,114 @@ class Handler(BaseHTTPRequestHandler):
             c.commit()
             return self.send_json({"ok": True, "keys": len(d)})
         raise HTTPError(405, "Method not allowed")
+
+    def api_export_all(self, user):
+        """One zip with every app this person can open: the app itself (opens as a plain HTML file),
+        their saved data in the same format as the ⋯ menu's export, their attachments and the shared
+        spaces they belong to. Built in a temporary folder and sent in pieces, so big backups are fine."""
+        c, uid = self.conn, user["id"]
+        pages = [p for p in c.execute(self.PAGE_SELECT + "ORDER BY p.title COLLATE NOCASE").fetchall()
+                 if can_view(c, user, p)]
+        day = time.strftime("%Y-%m-%d")
+        root = "PageVault backup %s %s" % (safe_name(user["username"]), day)
+        work = tempfile.mkdtemp(dir=TMP_DIR)
+        try:
+            zpath = os.path.join(work, "backup.zip")
+            packed = (".html", ".htm", ".json", ".js", ".mjs", ".css", ".txt", ".svg", ".csv", ".md", ".xml", ".wasm")
+            manifest = {"made": day, "user": user["username"], "pagevault": VERSION, "apps": []}
+            with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                def add_bytes(name, data):
+                    z.writestr(root + "/" + name, data)
+
+                def add_file(name, src):
+                    how = zipfile.ZIP_DEFLATED if src.lower().endswith(packed) else zipfile.ZIP_STORED
+                    z.write(src, root + "/" + name, compress_type=how)
+
+                used = set()
+                for p in pages:
+                    folder = safe_name(p["title"]) or ("app-%d" % p["id"])
+                    while folder.lower() in used:
+                        folder += " (%d)" % p["id"]
+                    used.add(folder.lower())
+                    keys = p.keys()
+                    info = {"title": p["title"], "folder": folder,
+                            "version": (p["source_version"] if "source_version" in keys else None) or None}
+                    # the app itself
+                    d = page_dir(p["id"])
+                    if os.path.isdir(d):
+                        files = []
+                        for base, dirs, names in os.walk(d):
+                            dirs[:] = [x for x in dirs if not x.startswith(".")]
+                            files += [os.path.join(base, n) for n in names]
+                        if len(files) == 1 and p["entry"].lower().endswith((".html", ".htm")):
+                            info["open"] = folder + ".html"
+                            add_file(folder + "/" + info["open"], files[0])
+                        else:
+                            info["open"] = "app/" + p["entry"]
+                            for f in files:
+                                add_file(folder + "/app/" + os.path.relpath(f, d).replace(os.sep, "/"), f)
+                    # saved data (same format the ⋯ menu exports and imports)
+                    rows = c.execute("SELECT k, v FROM kv WHERE user_id=? AND page_id=? ORDER BY k",
+                                     (uid, p["id"])).fetchall()
+                    if rows:
+                        add_bytes(folder + "/data.json", json.dumps({r["k"]: r["v"] for r in rows}, indent=2))
+                    info["keys"] = len(rows)
+                    # attachments
+                    att, names = [], set()
+                    for r in c.execute("SELECT id, name, type, size, created FROM page_files WHERE user_id=? AND page_id=? "
+                                       "ORDER BY created", (uid, p["id"])):
+                        src = file_path(uid, p["id"], r["id"])
+                        if not os.path.isfile(src):
+                            continue
+                        stem, ext = os.path.splitext(safe_name(r["name"]) or r["id"])
+                        name, n = stem + ext, 2
+                        while name.lower() in names:
+                            name, n = "%s (%d)%s" % (stem, n, ext), n + 1
+                        names.add(name.lower())
+                        add_file(folder + "/files/" + name, src)
+                        att.append({"id": r["id"], "name": r["name"], "saved_as": "files/" + name,
+                                    "type": r["type"], "size": r["size"], "created": r["created"]})
+                    if att:
+                        add_bytes(folder + "/files.json", json.dumps(att, indent=2))
+                    info["files"] = len(att)
+                    # shared spaces this person belongs to
+                    spaces = []
+                    for sp in c.execute("SELECT s.id, s.name FROM spaces s JOIN space_members m ON m.space_id=s.id "
+                                        "WHERE s.page_id=? AND m.user_id=? AND m.status='member' ORDER BY s.id",
+                                        (p["id"], uid)).fetchall():
+                        members = [r[0] for r in c.execute(
+                            "SELECT u.username FROM space_members m JOIN users u ON u.id=m.user_id "
+                            "WHERE m.space_id=? AND m.status='member' ORDER BY u.username", (sp["id"],))]
+                        items = {r["k"]: r["v"] for r in c.execute(
+                            "SELECT k, v FROM space_kv WHERE space_id=? ORDER BY k", (sp["id"],))}
+                        spaces.append({"name": sp["name"], "members": members, "items": items})
+                    if spaces:
+                        add_bytes(folder + "/shared spaces.json", json.dumps(spaces, indent=2))
+                    info["shared_spaces"] = len(spaces)
+                    manifest["apps"].append(info)
+                links = {r["name"]: {"value": r["v"], "updated": r["updated"]}
+                         for r in c.execute("SELECT name, v, updated FROM user_links WHERE user_id=? ORDER BY name", (uid,))}
+                if links:
+                    add_bytes("app links.json", json.dumps(links, indent=2))
+                add_bytes("home screen settings.json", json.dumps(get_prefs(c, uid), indent=2))
+                add_bytes("backup.json", json.dumps(manifest, indent=2))
+                add_bytes("README.txt", EXPORT_README.replace("{user}", user["username"]).replace("{day}", day))
+            size = os.path.getsize(zpath)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", 'attachment; filename="%s.zip"; filename*=UTF-8\'\'%s.zip'
+                             % (root.encode("ascii", "replace").decode(), urllib.parse.quote(root)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in self.extra_headers.items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                with open(zpath, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
     def route_updates(self, method, path, me):
         c = self.conn

@@ -6,7 +6,7 @@
 
 **A private app portal for your own HTML apps, self-hosted on TrueNAS or Docker**
 
-![Version](https://img.shields.io/badge/version-2026--12--19--mk1-2563eb)
+![Version](https://img.shields.io/badge/version-2026--12--19--mk2-2563eb)
 ![Python](https://img.shields.io/badge/python-3.12%20·%20stdlib%20only-3776AB)
 ![TrueNAS SCALE](https://img.shields.io/badge/TrueNAS%20SCALE-24.10%2B-0095D5)
 ![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fseanwithanai%2Fpagevault-2496ED)
@@ -51,6 +51,7 @@ It's one Python file and a `static/` folder, using only the Python standard libr
 - **Shared with someone.** Apps can also keep data that a few people use together, such as a household budget in A Better Ledger. Each person still signs in with their own account; one invites the other by username from inside the app, and changes show up for both.
 - **Bank sync.** Apps can read bank and credit card transactions through [SimpleFIN Bridge](https://bridge.simplefin.org) (read-only, $15 a year). PageVault keeps each person's bank key on the server, encrypted, and never sends it to a browser.
 - **Backups.** Each app's ⋯ menu lets a person **export, restore or erase** their own data.
+- **Download everything.** **Account → Download everything** gives one .zip with every app a person can open: each app as an HTML file that works on its own, their saved data (in the same format the ⋯ menu imports), their attachments and the shared spaces they belong to.
 - **Own password.** New accounts must choose their own password at first sign-in.
 
 ### For admins
@@ -280,6 +281,7 @@ docs/screenshots/    README images
 
 | Version | Notes |
 |---|---|
+| **2026-12-19 mk2** | **Download everything.** A new **Download everything** button under **Account → Your data** downloads one .zip with every app you can open. Each app gets its own folder with the app as an HTML file you can open without PageVault, your saved data as `data.json` (import it back from the app's **⋯** menu), your attachments, and any shared spaces you're part of. It also includes a README explaining what's inside. Each person only gets their own data. |
 | **2026-12-19 mk1** | **Easier-to-see Done button.** While arranging apps, the **Done** button used dark text on a blue background, which blended in (especially in dark mode). It now uses the same text color as the other buttons, with a blue outline and tint so it still stands out. |
 | **2026-12-19** | **Bank sync waits for slow banks.** When a browser has to use PageVault's fallback way of sending requests (often on iPhone), it used to give up after 15 seconds, and SimpleFIN can take longer than that when it refreshes several banks, so bank sync showed **no answer from the server** even though the update went through. Bank updates now wait up to 2½ minutes (SimpleFIN itself gets 2 minutes), and an answer is kept for 10 minutes, so asking again after a dropped connection gets the same answer without using another of the day's updates. |
 | **2026-12-15** | **Fixes.** Checking for and installing app updates is much faster: all repos are checked at the same time, and installing an app only downloads that app instead of listing every repo twice. Signing out, signing in and saving no longer hang while an update check runs (the check used to hold the database until GitHub answered). Sign out responds right away, and Back afterwards no longer shows the previous person's home screen. App images: phone photos are shrunk to 512 px before uploading, so they no longer fail as too large; the image is saved first, so a failed image doesn't leave a half-saved edit. Edit dialogs show **Saving…** and can't be saved twice, and Save works on older iPhones. **People → Apps** now lists every app, including ones open to everyone and admin-only ones, with how to change them. |
